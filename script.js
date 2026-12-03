@@ -199,8 +199,8 @@ async function initExperiment() {
   // 画面サイズキャリブレーション（同意画面の直後などに挿入）
   timeline.push({
     type: jsPsychResize,
-    item_width: 85.6,   // クレジットカード・交通系ICカードの横幅(mm)
-    item_height: 53.98, // クレジットカード・交通系ICカードの縦幅(mm)
+    item_width: 85.6*3,//85.6,   // クレジットカード・交通系ICカードの横幅(mm)
+    item_height: 53.98*3,//53.98, // クレジットカード・交通系ICカードの縦幅(mm)
     prompt: `
       <div class="instruction-box" style="margin-bottom:16px;">
         <h2>画面サイズの調整</h2>
