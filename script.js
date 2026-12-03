@@ -186,7 +186,7 @@ async function initExperiment() {
         <ul>
           <li><strong>制限時間はありません。</strong>普段通りの速さで、後の質問に答えられるよう内容を理解しながら読んでください。</li>
           <li>文章の画面で「読み終わりました」ボタンを押すと問題画面に切り替わります（問題画面から文章を見返すことはできません）。</li>
-          <li>各セットのテスト終了後、目を休めるために<strong>${CONFIG.BREAK_DURATION_MS / 1000}秒間、何も表示されない休憩画面</strong>になります。時間が経過すると自動的に次の開始画面へ進みます。</li>
+          <li>各セットのテスト終了後、目を休めるために<strong>${CONFIG.BREAK_DURATION_MS / 1000}秒間の休憩画面</strong>が表示されます。時間が経過すると自動的に次の開始画面へ進みます。</li>
           <li>全3セット終了後に、簡単なアンケートにご回答いただきます。</li>
         </ul>
         <p>内容に同意いただける場合は、下のボタンを押して練習試行へ進んでください。</p>
@@ -243,8 +243,6 @@ async function initExperiment() {
   // ------------------------------------------
   // [4] 本実験ループ（全3条件）
   // ------------------------------------------
-  // タイムライン実行時にorderPattern確定後のループを動的に実行するため、
-  // 3試行分のノードを作成し、on_start時にorderPatternを参照する
   for (let trialIdx = 0; trialIdx < 3; trialIdx++) {
     const story = taskData.main_texts[trialIdx];
     const charCount = countChars(story.segments);
@@ -327,11 +325,16 @@ async function initExperiment() {
       });
     });
 
-    // (4-d) 無刺激の休憩画面（1・2セット目の後のみ挿入）
+    // (4-d) 休憩画面（1・2セット目の後のみ挿入）
     if (trialIdx < 2) {
       timeline.push({
         type: jsPsychHtmlButtonResponse,
-        stimulus: "", // 何も表示しない
+        stimulus: `
+          <div class="instruction-box" style="text-align:center; padding: 48px 40px;">
+            <h2 style="border:none; font-size:1.5rem; margin-bottom:16px;">休憩時間中</h2>
+            <p style="color:#555555;">目を休めてそのままお待ちください。<br>時間が経過すると自動的に次の開始画面へ進みます。</p>
+          </div>
+        `,
         choices: [],
         trial_duration: CONFIG.BREAK_DURATION_MS
       });
