@@ -196,6 +196,23 @@ async function initExperiment() {
     button_html: '<button class="primary-btn">%choice%</button>'
   });
 
+  // 画面サイズキャリブレーション（同意画面の直後などに挿入）
+  timeline.push({
+    type: jsPsychResize,
+    item_width: 85.6,   // クレジットカード・交通系ICカードの横幅(mm)
+    item_height: 53.98, // クレジットカード・交通系ICカードの縦幅(mm)
+    prompt: `
+      <div class="instruction-box" style="margin-bottom:16px;">
+        <h2>画面サイズの調整</h2>
+        <p>すべての参加者で文字の実際の大きさを統一するため、画面サイズの調整を行います。</p>
+        <p>お手元に<strong>クレジットカード、キャッシュカード、または交通系ICカード（Suica等）</strong>をご用意ください。<br>
+        下の青い枠の右下角をドラッグし、<strong>画面に当てたカードと全く同じ大きさ</strong>に調整してから「次へ」を押してください。</p>
+      </div>
+    `,
+    button_label: "調整を完了して次へ",
+    pixels_per_unit: 4 // 1mmあたり4pxに設定（20pxの文字 ＝ 物理サイズ5.0mmに統一）
+  });
+
   // ------------------------------------------
   // [3] 練習試行（待機 → 短文読解 → 練習問題2問）
   // ------------------------------------------
