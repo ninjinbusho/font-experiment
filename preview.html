@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>【管理者用】課題文・フォントテスト表示</title>
+
+  <!-- Google Fonts（index.htmlと同一） -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=BIZ+UDGothic:wght@400;700&family=Dela+Gothic+One&family=Kaisei+Decol&family=Reggae+One&family=RocknRoll+One&family=Sawarabi+Mincho&family=Shippori+Mincho:wght@500&family=Yusei+Magic&family=Zen+Maru+Gothic:wght@500&display=swap" rel="stylesheet">
+
+  <!-- 本番と同じCSSを読み込み -->
+  <link href="style.css" rel="stylesheet" type="text/css" />
+
+  <style>
+    .admin-wrapper {
+      max-width: 960px;
+      margin: 24px auto;
+      padding: 0 16px 60px 16px;
+    }
+    .admin-header {
+      background: #1e293b;
+      color: #ffffff;
+      padding: 16px 24px;
+      border-radius: 8px;
+      margin-bottom: 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .admin-header h1 {
+      margin: 0;
+      font-size: 1.2rem;
+    }
+    .control-panel {
+      background: #ffffff;
+      padding: 20px 24px;
+      border-radius: 8px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+      margin-bottom: 24px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      align-items: center;
+    }
+    .control-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .cond-btn {
+      padding: 8px 16px;
+      border: 1px solid #cbd5e1;
+      background: #f8fafc;
+      border-radius: 6px;
+      cursor: pointer;
+      font-family: "BIZ UDGothic", sans-serif;
+      font-size: 14px;
+    }
+    .cond-btn.active {
+      background: #2b6cb0;
+      color: #ffffff;
+      border-color: #2b6cb0;
+      font-weight: bold;
+    }
+    .meta-bar {
+      text-align: center;
+      font-size: 14px;
+      color: #475569;
+      margin-bottom: 12px;
+    }
+    .emo-badge {
+      display: inline-block;
+      font-family: "BIZ UDGothic", sans-serif;
+      font-size: 11px;
+      background: #e2e8f0;
+      color: #1e293b;
+      padding: 1px 6px;
+      border-radius: 4px;
+      margin: 0 4px 0 2px;
+      vertical-align: middle;
+    }
+    .qa-preview {
+      background: #ffffff;
+      padding: 24px 32px;
+      border-radius: 8px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+      margin-top: 24px;
+    }
+    .qa-item {
+      border-bottom: 1px solid #e2e8f0;
+      padding: 14px 0;
+    }
+    .qa-item:last-child {
+      border-bottom: none;
+    }
+    .opt-list {
+      list-style: none;
+      padding-left: 0;
+      margin: 8px 0 0 0;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+    .opt-item {
+      padding: 6px 10px;
+      border: 1px solid #e2e8f0;
+      border-radius: 4px;
+      font-size: 14px;
+    }
+    .opt-item.correct {
+      background: #dcfce7;
+      border-color: #22c55e;
+      font-weight: bold;
+    }
+    .sandbox-box {
+      background: #ffffff;
+      padding: 24px 32px;
+      border-radius: 8px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+      margin-top: 32px;
+    }
+    .sandbox-row {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+  </style>
+</head>
+<body>
+  <div class="admin-wrapper">
+    <div class="admin-header">
+      <h1>管理者用：課題文・フォントプレビュー</h1>
+      <a href="index.html" style="color:#93c5fd; font-size:14px;">→ 本番ページ（index.html）へ</a>
+    </div>
+
+    <!-- 操作パネル -->
+    <div class="control-panel">
+      <div class="control-group">
+        <label for="story-select"><strong>課題文：</strong></label>
+        <select id="story-select" style="padding:8px; font-size:15px; border-radius:6px;"></select>
+      </div>
+
+      <div class="control-group">
+        <strong>表示条件：</strong>
+        <button class="cond-btn active" data-cond="UD">標準（UD）</button>
+        <button class="cond-btn" data-cond="Match">感情一致（Match）</button>
+        <button class="cond-btn" data-cond="Mismatch">感情不一致（Mismatch）</button>
+      </div>
+
+      <div class="control-group">
+        <label style="cursor:pointer; font-size:14px;">
+          <input type="checkbox" id="toggle-badges" checked> 感情ラベルを表示
+        </label>
+      </div>
+    </div>
+
+    <!-- メタ情報（文字数・現在の条件） -->
+    <div class="meta-bar" id="meta-info">読み込み中...</div>
+
+    <!-- 本番と全く同じコンテナクラス（1行30字固定）で表示 -->
+    <div class="reading-container" id="preview-display"></div>
+
+    <!-- 確認問題・正解の確認エリア -->
+    <div class="qa-preview">
+      <h3 style="margin-top:0;">紐づく確認問題と正解チェック</h3>
+      <div id="qa-list"></div>
+    </div>
+
+    <!-- 自由テキストの仮置きテストエリア -->
+    <div class="sandbox-box">
+      <h3 style="margin-top:0;">自由テキスト試し打ち（JSON追加前の見た目確認用）</h3>
+      <p style="font-size:14px; color:#555;">文と感情を選んで「プレビューに反映」を押すと、上の枠に本番と同じレイアウトで表示されます。</p>
+      <div id="sandbox-inputs"></div>
+      <div style="margin-top:12px; display:flex; gap:10px;">
+        <button class="cond-btn" id="add-row-btn">＋ 文を追加</button>
+        <button class="primary-btn" id="render-sandbox-btn" style="padding:8px 20px; font-size:15px;">上の枠にテスト表示する</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // script.js と同一の置換テーブル
+    const MISMATCH_SHIFT = {
+      neutral: "neutral",
+      joy: "sadness",
+      sadness: "joy",
+      anger: "fear",
+      fear: "anger",
+      trust: "disgust",
+      disgust: "trust",
+      surprise: "sadness",
+      anticipation: "fear"
+    };
+
+    const FONT_NAMES = {
+      neutral: "BIZ UDゴシック",
+      joy: "Zen Maru Gothic",
+      trust: "しっぽり明朝",
+      fear: "解星デコール",
+      surprise: "デラゴシック One",
+      sadness: "さわらび明朝",
+      disgust: "RocknRoll One",
+      anger: "レゲエ One",
+      anticipation: "Yusei Magic"
+    };
+
+    let allStories = [];
+    let currentStory = null;
+    let currentCondition = "UD";
+
+    // 課題文描画関数
+    function renderPreview(story, condition) {
+      const showBadges = document.getElementById("toggle-badges").checked;
+      const displayEl = document.getElementById("preview-display");
+      const metaEl = document.getElementById("meta-info");
+
+      const charCount = story.segments.reduce((sum, s) => sum + s.text.length, 0);
+      metaEl.textContent = `ID: ${story.text_id} ｜ 総文字数: ${charCount}字 ｜ 表示モード: ${condition}`;
+
+      displayEl.innerHTML = story.segments.map(seg => {
+        let appliedEmo = "neutral";
+        if (condition === "Match") {
+          appliedEmo = seg.emotion;
+        } else if (condition === "Mismatch") {
+          appliedEmo = MISMATCH_SHIFT[seg.emotion] || "neutral";
+        }
+
+        const badge = showBadges
+          ? `<span class="emo-badge">${appliedEmo} (${FONT_NAMES[appliedEmo]})</span>`
+          : "";
+
+        return `${badge}<span class="emo-${appliedEmo}">${seg.text}</span>`;
+      }).join("");
+
+      // 確認問題の描画
+      const qaEl = document.getElementById("qa-list");
+      if (!story.questions || story.questions.length === 0) {
+        qaEl.innerHTML = "<p style='color:#666;'>（自由テキストプレビューのため確認問題はありません）</p>";
+        return;
+      }
+
+      qaEl.innerHTML = story.questions.map((q, idx) => {
+        const optsHTML = q.options.map((opt, oIdx) => {
+          const isCorrect = oIdx === q.correct_index;
+          return `<li class="opt-item ${isCorrect ? "correct" : ""}">
+            [${oIdx}] ${opt} ${isCorrect ? "★正解" : ""}
+          </li>`;
+        }).join("");
+
+        return `
+          <div class="qa-item">
+            <div><strong>${q.prompt}</strong> <span style="font-size:12px; color:#64748b;">(${q.type})</span></div>
+            <ul class="opt-list">${optsHTML}</ul>
+          </div>
+        `;
+      }).join("");
+    }
+
+    // 自由入力欄の行追加
+    function addSandboxRow(defaultText = "", defaultEmo = "neutral") {
+      const container = document.getElementById("sandbox-inputs");
+      const row = document.createElement("div");
+      row.className = "sandbox-row";
+
+      const options = Object.keys(FONT_NAMES).map(emo =>
+        `<option value="${emo}" ${emo === defaultEmo ? "selected" : ""}>${emo}（${FONT_NAMES[emo]}）</option>`
+      ).join("");
+
+      row.innerHTML = `
+        <input type="text" class="sb-text" value="${defaultText}" placeholder="テストしたい日本語の文を入力" style="flex:1; padding:8px; font-size:15px;">
+        <select class="sb-emo" style="padding:8px; font-size:14px;">${options}</select>
+      `;
+      container.appendChild(row);
+    }
+
+    // 初期化処理
+    async function initAdmin() {
+      const res = await fetch("tasks.json");
+      const data = await res.json();
+
+      allStories = [
+        { ...data.practice, label: `【練習】${data.practice.text_id}` },
+        ...data.main_texts.map((t, i) => ({ ...t, label: `【本実験 ${i + 1}】${t.text_id}` }))
+      ];
+
+      const selectEl = document.getElementById("story-select");
+      allStories.forEach((s, idx) => {
+        const opt = document.createElement("option");
+        opt.value = idx;
+        opt.textContent = s.label;
+        selectEl.appendChild(opt);
+      });
+
+      currentStory = allStories[0];
+      renderPreview(currentStory, currentCondition);
+
+      // 課題文切り替えイベント
+      selectEl.addEventListener("change", (e) => {
+        currentStory = allStories[e.target.value];
+        renderPreview(currentStory, currentCondition);
+      });
+
+      // 条件ボタン切り替えイベント
+      document.querySelectorAll(".cond-btn[data-cond]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll(".cond-btn[data-cond]").forEach(b => b.classList.remove("active"));
+          btn.classList.add("active");
+          currentCondition = btn.dataset.cond;
+          renderPreview(currentStory, currentCondition);
+        });
+      });
+
+      // ラベル表示トグル
+      document.getElementById("toggle-badges").addEventListener("change", () => {
+        renderPreview(currentStory, currentCondition);
+      });
+
+      // 自由テキスト試し打ち初期化
+      addSandboxRow("新しい課題文のテスト表示です。", "neutral");
+      addSandboxRow("感情が変わると見かけの大きさや改行位置がどう変化するか確認できます。", "anger");
+
+      document.getElementById("add-row-btn").addEventListener("click", () => addSandboxRow());
+      document.getElementById("render-sandbox-btn").addEventListener("click", () => {
+        const rows = document.querySelectorAll(".sandbox-row");
+        const segments = Array.from(rows).map(r => ({
+          text: r.querySelector(".sb-text").value,
+          emotion: r.querySelector(".sb-emo").value
+        })).filter(s => s.text.trim() !== "");
+
+        currentStory = { text_id: "sandbox_test", segments, questions: [] };
+        renderPreview(currentStory, currentCondition);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      });
+    }
+
+    window.addEventListener("DOMContentLoaded", initAdmin);
+  </script>
+</body>
+</html>
