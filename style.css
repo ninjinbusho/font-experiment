@@ -191,3 +191,27 @@ body {
 .survey-table th {
   background-color: #f1f5f9;
 }
+
+/* ==========================================
+   キャリブレーション拡大時の見切れ・スクロール対策
+   ========================================== */
+html, body {
+  height: auto !important;
+  min-height: 100vh;
+  overflow-x: hidden;
+  overflow-y: auto !important;
+}
+
+.jspsych-display-element {
+  height: auto !important;
+  min-height: 100vh;
+  overflow: visible !important;
+}
+
+.jspsych-content-wrapper {
+  height: auto !important;
+  min-height: 100vh;
+  justify-content: flex-start !important; /* 上下中央揃えによる上端見切れを防止 */
+  padding: 32px 0 60px 0 !important;      /* 上下に十分な余白を確保 */
+  transform-origin: top center !important; /* 拡大の基準点を「中央」から「上端中央」へ変更 */
+}
