@@ -1,0 +1,188 @@
+/* 全体レイアウト・背景の統制 */
+body {
+  background-color: #f8f9fa;
+  color: #222222;
+  font-family: "BIZ UDGothic", sans-serif;
+  margin: 0;
+  padding: 0;
+}
+
+.jspsych-content {
+  max-width: 820px;
+  line-height: 1.8;
+}
+
+/* 教示・待機画面のボックス */
+.instruction-box {
+  background: #ffffff;
+  padding: 32px 40px;
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  text-align: left;
+  margin-bottom: 24px;
+}
+
+.instruction-box h2 {
+  margin-top: 0;
+  font-size: 1.3rem;
+  border-bottom: 2px solid #e0e0e0;
+  padding-bottom: 8px;
+}
+
+/* 課題文表示コンテナ（1行30字・行間1.8で全条件厳密固定） */
+.reading-container {
+  background: #ffffff;
+  padding: 40px 48px;
+  border-radius: 8px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
+  text-align: left;
+  width: 30em; /* 1行30文字固定 */
+  font-size: 20px;
+  line-height: 1.9;
+  letter-spacing: 0.04em;
+  margin: 0 auto 28px auto;
+}
+
+/* プルチック8感情 + ニュートラルのフォント定義と字面サイズ補正 */
+.emo-neutral {
+  font-family: "BIZ UDGothic", sans-serif;
+  font-size: 1.00em;
+}
+
+.emo-joy {
+  font-family: "Zen Maru Gothic", sans-serif;
+  font-size: 1.02em;
+}
+
+.emo-trust {
+  font-family: "Shippori Mincho", serif;
+  font-size: 1.03em;
+}
+
+.emo-fear {
+  font-family: "Kaisei Decol", serif;
+  font-size: 0.98em;
+}
+
+.emo-surprise {
+  font-family: "Dela Gothic One", sans-serif;
+  font-size: 0.94em;
+}
+
+.emo-sadness {
+  font-family: "Sawarabi Mincho", serif;
+  font-size: 1.01em;
+}
+
+.emo-disgust {
+  font-family: "RocknRoll One", sans-serif;
+  font-size: 0.96em;
+}
+
+.emo-anger {
+  font-family: "Reggae One", sans-serif;
+  font-size: 0.96em;
+}
+
+.emo-anticipation {
+  font-family: "Yusei Magic", sans-serif;
+  font-size: 1.02em;
+}
+
+/* 確認問題・選択肢ボタンのレイアウト */
+.question-box {
+  background: #ffffff;
+  padding: 28px 36px;
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  text-align: left;
+  margin-bottom: 20px;
+  font-size: 18px;
+}
+
+#jspsych-html-button-response-btngroup {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: center;
+}
+
+.choice-btn {
+  width: 100%;
+  max-width: 600px;
+  text-align: left;
+  padding: 12px 18px;
+  font-size: 16px;
+  font-family: "BIZ UDGothic", sans-serif;
+  background: #ffffff;
+  border: 1px solid #cccccc;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.choice-btn:hover {
+  background: #eef4ff;
+  border-color: #4a80f0;
+}
+
+.primary-btn {
+  padding: 14px 32px;
+  font-size: 17px;
+  font-weight: bold;
+  font-family: "BIZ UDGothic", sans-serif;
+  background-color: #2b6cb0;
+  color: #ffffff;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.primary-btn:hover {
+  background-color: #2c5282;
+}
+
+/* 事後アンケート画面のテーブル・見本スタイル */
+.survey-container {
+  background: #ffffff;
+  padding: 32px;
+  border-radius: 8px;
+  text-align: left;
+  font-size: 15px;
+}
+
+.sample-cards {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 16px 0 24px 0;
+}
+
+.sample-card {
+  border: 1px solid #d0d7de;
+  border-radius: 6px;
+  padding: 12px;
+  background: #fcfcfc;
+}
+
+.sample-card h4 {
+  margin: 0 0 8px 0;
+  font-size: 14px;
+  color: #2b6cb0;
+}
+
+.survey-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 24px;
+}
+
+.survey-table th, .survey-table td {
+  border: 1px solid #dddddd;
+  padding: 10px;
+  text-align: center;
+}
+
+.survey-table th {
+  background-color: #f1f5f9;
+}
