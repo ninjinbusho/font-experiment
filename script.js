@@ -4,6 +4,10 @@
 const CONFIG = {
   // 休憩画面の秒数（テスト用に10秒に設定。本番では 60000 (=60秒) 等に変更してください）
   BREAK_DURATION_MS: 10000,
+  // GAS ウェブアプリのURL（/exec で終わるURL）を貼り付け
+  GAS_ENDPOINT_URL: "https://script.google.com/macros/s/AKfycbxfV2uiOyG-4N-158gJkJYDOADaNkJaYm18t1M4z_zTDVDFKx7TztH9T-7Sp3QOh5Yd/exec",
+  // デモモード時もスプレッドシートへ送信するか（通常は false 推奨）
+  SEND_DEMO_DATA: false,
   // カウンターバランスの定義（A: UD統一, B: 感情一致, C: 感情不一致）
   CONDITION_MAP: {
     A: "UD",
@@ -24,6 +28,44 @@ const CONFIG = {
   }
 };
 
+// CSV出力用ヘッダー定義（GAS側の列順と対応）
+const QUESTION_HEADERS = [
+  "participant_id",
+  "order_pattern",
+  "trial_index",
+  "condition",
+  "text_id",
+  "char_count",
+  "reading_time_ms",
+  "cpm",
+  "q_index",
+  "q_id",
+  "q_type",
+  "selected_index",
+  "selected_text",
+  "correct_index",
+  "is_correct",
+  "question_rt_ms"
+];
+
+const SURVEY_HEADERS = [
+  "participant_id",
+  "order_pattern",
+  "readability_UD",
+  "readability_Match",
+  "readability_Mismatch",
+  "comprehension_UD",
+  "comprehension_Match",
+  "comprehension_Mismatch",
+  "fatigue_UD",
+  "fatigue_Match",
+  "fatigue_Mismatch",
+  "rank_UD",
+  "rank_Match",
+  "rank_Mismatch",
+  "free_comment"
+];
+
 // URLパラメータの取得（例: ?pid=P01&order=BCA&demo=1）
 const urlParams = new URLSearchParams(window.location.search);
 const paramPid = urlParams.get("pid");
@@ -35,7 +77,7 @@ let experimentState = {
   participantId: paramPid || "P01",
   orderPattern: paramOrder ? paramOrder.toUpperCase() : "ABC",
   demoMode: paramDemo === "1" || paramDemo === "true",
-  trialLogs: [],
+  questionLogs: [],
   surveyResult: {}
 };
 
@@ -97,7 +139,7 @@ function setupControlUI() {
     updateControlBar({ showSkip: false, showAbort: false });
 
     // メモリ上の計測データを破棄
-    experimentState.trialLogs = [];
+    experimentState.questionLogs = [];
     experimentState.surveyResult = {};
 
     if (jsPsychInstance) {
@@ -135,7 +177,7 @@ function updateControlBar({ showSkip, showAbort }) {
 // ヘルパー関数
 // ==========================================
 function buildTextHTML(segments, condition) {
-  return segments.map(seg => {
+  return segments.map((seg) => {
     let emoClass = "emo-neutral";
     if (condition === "Match") {
       emoClass = `emo-${seg.emotion}`;
@@ -152,76 +194,96 @@ function countChars(segments) {
 }
 
 function buildRadioGroup(name) {
-  return [1, 2, 3, 4, 5].map(val =>
+  return [1, 2, 3, 4, 5].map((val) =>
     `<label style="margin:0 4px;"><input type="radio" name="${name}" value="${val}" required>${val}</label>`
   ).join("");
 }
 
-// CSV生成＆ダウンロード関数
-function downloadCSV() {
-  const headers = [
-    "participant_id",
-    "order_pattern",
-    "trial_index",
-    "condition",
-    "text_id",
-    "char_count",
-    "reading_time_ms",
-    "cpm",
-    "score_total",
-    "score_literal",
-    "score_inference",
-    "eval_readability",
-    "eval_comprehension",
-    "eval_fatigue",
-    "rank_comprehension",
-    "free_comment"
-  ];
+// ==========================================
+// データ整形・CSV生成・GAS送信関数
+// ==========================================
+function buildSurveyRecord() {
+  const s = experimentState.surveyResult || {};
+  return {
+    participant_id: experimentState.participantId,
+    order_pattern: experimentState.orderPattern,
+    readability_UD: s.readability_UD ?? "",
+    readability_Match: s.readability_Match ?? "",
+    readability_Mismatch: s.readability_Mismatch ?? "",
+    comprehension_UD: s.comprehension_UD ?? "",
+    comprehension_Match: s.comprehension_Match ?? "",
+    comprehension_Mismatch: s.comprehension_Mismatch ?? "",
+    fatigue_UD: s.fatigue_UD ?? "",
+    fatigue_Match: s.fatigue_Match ?? "",
+    fatigue_Mismatch: s.fatigue_Mismatch ?? "",
+    rank_UD: s.rank_UD ?? "",
+    rank_Match: s.rank_Match ?? "",
+    rank_Mismatch: s.rank_Mismatch ?? "",
+    free_comment: s.free_comment ? String(s.free_comment).replace(/\r?\n/g, " ") : ""
+  };
+}
 
-  const rows = experimentState.trialLogs.map((log, idx) => {
-    const cond = log.condition; // "UD", "Match", "Mismatch"
-    const s = experimentState.surveyResult || {};
-
-    const readability = s[`readability_${cond}`] || "";
-    const comprehension = s[`comprehension_${cond}`] || "";
-    const fatigue = s[`fatigue_${cond}`] || "";
-    const rank = s[`rank_${cond}`] || "";
-    const comment = idx === 0 && s.free_comment
-      ? `"${String(s.free_comment).replace(/"/g, '""').replace(/\r?\n/g, ' ')}"`
-      : '""';
-
-    return [
-      log.participant_id,
-      log.order_pattern,
-      log.trial_index,
-      log.condition,
-      log.text_id,
-      log.char_count,
-      log.reading_time_ms,
-      log.cpm,
-      log.score_total,
-      log.score_literal,
-      log.score_inference,
-      readability,
-      comprehension,
-      fatigue,
-      rank,
-      comment
-    ].join(",");
-  });
-
+function buildCSVContent(headers, records) {
+  const escapeCSV = (val) => {
+    const str = String(val ?? "");
+    return /[",\r\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
+  };
+  const rows = records.map((rec) =>
+    headers.map((h) => escapeCSV(rec[h])).join(",")
+  );
   // Excelで文字化けしないようBOM付きUTF-8で出力
-  const csvContent = "\uFEFF" + [headers.join(","), ...rows].join("\n");
+  return "\uFEFF" + [headers.join(","), ...rows].join("\n");
+}
+
+function buildSubmissionPayload(timestamp) {
+  const safePid = (experimentState.participantId || "test").replace(/[\\/:*?"<>|\s]/g, "_");
+  const questionRecords = experimentState.questionLogs;
+  const surveyRecord = buildSurveyRecord();
+
+  return {
+    is_demo: experimentState.demoMode,
+    questions_filename: `questions_${safePid}_${timestamp}.csv`,
+    questions_csv: buildCSVContent(QUESTION_HEADERS, questionRecords),
+    question_rows: questionRecords,
+    survey_filename: `survey_${safePid}_${timestamp}.csv`,
+    survey_csv: buildCSVContent(SURVEY_HEADERS, [surveyRecord]),
+    survey_row: surveyRecord
+  };
+}
+
+function downloadCSV(filename, csvContent) {
   const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
   const url = URL.createObjectURL(blob);
 
   const a = document.createElement("a");
   a.href = url;
-  a.download = `result_${experimentState.participantId || "test"}_${Date.now()}.csv`;
+  a.download = filename;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
+}
+
+async function sendResultsToGAS(payload) {
+  if (!CONFIG.GAS_ENDPOINT_URL || CONFIG.GAS_ENDPOINT_URL.includes("あなたのID")) {
+    throw new Error("GAS_ENDPOINT_URL が設定されていません");
+  }
+
+  const res = await fetch(CONFIG.GAS_ENDPOINT_URL, {
+    method: "POST",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify(payload)
+  });
+
+  if (!res.ok) {
+    throw new Error(`HTTPエラー: ${res.status}`);
+  }
+
+  const json = await res.json();
+  if (json.status !== "ok") {
+    throw new Error(json.message || "サーバー側で保存に失敗しました");
+  }
+  return json;
 }
 
 // ==========================================
@@ -289,7 +351,7 @@ async function initExperiment() {
   }
 
   // ------------------------------------------
-  // [2] 実験手順の説明（教示） ※同意パート削除済み
+  // [2] 実験手順の説明（教示）
   // ------------------------------------------
   timeline.push({
     type: jsPsychHtmlButtonResponse,
@@ -385,7 +447,8 @@ async function initExperiment() {
     const story = taskData.main_texts[trialIdx];
     const charCount = countChars(story.segments);
 
-    let currentTrialRecord = {};
+    // 読解ステップの結果を一時保持し、後続の各問題行に紐付ける
+    let currentReadingMeta = {};
 
     // (5-a) 開始ボタン式待機画面
     timeline.push({
@@ -414,28 +477,23 @@ async function initExperiment() {
       on_finish: (data) => {
         const orderChars = experimentState.orderPattern.split("");
         const condition = CONFIG.CONDITION_MAP[orderChars[trialIdx]] || "UD";
-        const rtMs = (typeof data.rt === "number" && Number.isFinite(data.rt))
+        const isSkipped = Boolean(data.skipped);
+        const rtMs = (!isSkipped && typeof data.rt === "number" && Number.isFinite(data.rt))
           ? Math.round(data.rt)
-          : 0;
-        const cpm = rtMs > 0 ? Math.round(charCount / (rtMs / 60000)) : 0;
+          : "";
+        const cpm = (typeof rtMs === "number" && rtMs > 0)
+          ? Math.round(charCount / (rtMs / 60000))
+          : "";
 
-        currentTrialRecord = {
-          participant_id: experimentState.participantId,
-          order_pattern: experimentState.orderPattern,
-          trial_index: trialIdx + 1,
+        currentReadingMeta = {
           condition: condition,
-          text_id: story.text_id,
-          char_count: charCount,
           reading_time_ms: rtMs,
-          cpm: cpm,
-          score_total: 0,
-          score_literal: 0,
-          score_inference: 0
+          cpm: cpm
         };
       }
     });
 
-    // (5-c) 理解度テスト（1問ずつ提示、戻り不可）
+    // (5-c) 理解度テスト（1問＝1行でそのまま生データを記録）
     story.questions.forEach((q, qIdx) => {
       timeline.push({
         type: jsPsychHtmlButtonResponse,
@@ -448,17 +506,33 @@ async function initExperiment() {
         choices: q.options,
         button_html: '<button class="choice-btn">%choice%</button>',
         on_finish: (data) => {
-          const isCorrect = data.response === q.correct_index ? 1 : 0;
-          currentTrialRecord.score_total += isCorrect;
-          if (q.type === "literal") {
-            currentTrialRecord.score_literal += isCorrect;
-          } else if (q.type === "inference") {
-            currentTrialRecord.score_inference += isCorrect;
-          }
+          const isSkipped = Boolean(data.skipped);
+          const hasSelection = !isSkipped && typeof data.response === "number";
+          const selectedIndex = hasSelection ? data.response : "";
+          const selectedText = hasSelection ? (q.options[data.response] ?? "") : "";
+          const isCorrect = hasSelection ? (data.response === q.correct_index ? 1 : 0) : "";
+          const questionRtMs = (!isSkipped && typeof data.rt === "number" && Number.isFinite(data.rt))
+            ? Math.round(data.rt)
+            : "";
 
-          if (qIdx === story.questions.length - 1) {
-            experimentState.trialLogs.push(currentTrialRecord);
-          }
+          experimentState.questionLogs.push({
+            participant_id: experimentState.participantId,
+            order_pattern: experimentState.orderPattern,
+            trial_index: trialIdx + 1,
+            condition: currentReadingMeta.condition ?? "",
+            text_id: story.text_id,
+            char_count: charCount,
+            reading_time_ms: currentReadingMeta.reading_time_ms ?? "",
+            cpm: currentReadingMeta.cpm ?? "",
+            q_index: qIdx + 1,
+            q_id: q.q_id,
+            q_type: q.type,
+            selected_index: selectedIndex,
+            selected_text: selectedText,
+            correct_index: q.correct_index,
+            is_correct: isCorrect,
+            question_rt_ms: questionRtMs
+          });
         }
       });
     });
@@ -565,8 +639,11 @@ async function initExperiment() {
   });
 
   // ------------------------------------------
-  // [7] 実験終了・CSV自動出力画面
+  // [7] 実験終了・データ自動送信画面
   // ------------------------------------------
+  let isSubmitted = false;
+  let submissionTimestamp = null;
+
   timeline.push({
     type: jsPsychHtmlButtonResponse,
     on_start: () => {
@@ -575,17 +652,83 @@ async function initExperiment() {
     stimulus: `
       <div class="instruction-box" style="text-align:center;">
         <h2>実験はすべて終了です</h2>
-        <p>ご協力ありがとうございました。結果データ（CSV）が自動的にダウンロードされます。</p>
-        <p style="font-size:14px; color:#666;">※自動ダウンロードが始まらない場合は、下のボタンを押してください。</p>
+        <p id="upload-status" style="font-weight:bold; color:#2b6cb0; margin:20px 0;">
+          結果データを送信しています。このまま数秒お待ちください…
+        </p>
+        <div id="upload-actions" style="margin-top:20px; display:flex; gap:12px; justify-content:center; flex-wrap:wrap;"></div>
       </div>
     `,
-    choices: ["結果CSVを再ダウンロードする"],
-    button_html: '<button class="primary-btn">%choice%</button>',
+    choices: [],
     on_load: () => {
-      downloadCSV();
-    },
-    on_finish: () => {
-      downloadCSV();
+      const statusEl = document.getElementById("upload-status");
+      const actionsEl = document.getElementById("upload-actions");
+
+      const getPayload = () => {
+        if (!submissionTimestamp) {
+          submissionTimestamp = Date.now();
+        }
+        return buildSubmissionPayload(submissionTimestamp);
+      };
+
+      const appendFallbackCSVButtons = (payload) => {
+        const qBtn = document.createElement("button");
+        qBtn.type = "button";
+        qBtn.className = "ctrl-btn ctrl-abort-btn";
+        qBtn.style.padding = "10px 18px";
+        qBtn.textContent = "問題データCSVをダウンロード";
+        qBtn.addEventListener("click", () => downloadCSV(payload.questions_filename, payload.questions_csv));
+        actionsEl.appendChild(qBtn);
+
+        const sBtn = document.createElement("button");
+        sBtn.type = "button";
+        sBtn.className = "ctrl-btn ctrl-abort-btn";
+        sBtn.style.padding = "10px 18px";
+        sBtn.textContent = "アンケートCSVをダウンロード";
+        sBtn.addEventListener("click", () => downloadCSV(payload.survey_filename, payload.survey_csv));
+        actionsEl.appendChild(sBtn);
+      };
+
+      const runUpload = async () => {
+        if (isSubmitted) return;
+        const payload = getPayload();
+
+        // デモモードかつ送信オフの場合は自動送信をスキップ
+        if (experimentState.demoMode && !CONFIG.SEND_DEMO_DATA) {
+          statusEl.style.color = "#475569";
+          statusEl.innerHTML = "デモモードのため自動送信はスキップされました。<br>下のボタンから2種類のCSV出力を確認できます。";
+          actionsEl.innerHTML = "";
+          appendFallbackCSVButtons(payload);
+          return;
+        }
+
+        statusEl.style.color = "#2b6cb0";
+        statusEl.textContent = "結果データを送信しています。このまま数秒お待ちください…";
+        actionsEl.innerHTML = "";
+
+        try {
+          await sendResultsToGAS(payload);
+          isSubmitted = true;
+          statusEl.style.color = "#15803d";
+          statusEl.innerHTML = "データの送信が完了しました。<br>ご協力ありがとうございました。このタブを閉じて終了してください。";
+        } catch (err) {
+          console.error(err);
+          statusEl.style.color = "#b91c1c";
+          statusEl.innerHTML = "データの自動送信に失敗しました（通信環境等を確認してください）。<br>「再送信する」を押すか、2種類のCSVをダウンロードして実験者へご提出ください。";
+
+          const retryBtn = document.createElement("button");
+          retryBtn.type = "button";
+          retryBtn.className = "primary-btn";
+          retryBtn.style.padding = "10px 20px";
+          retryBtn.style.fontSize = "15px";
+          retryBtn.textContent = "再送信する";
+          retryBtn.addEventListener("click", runUpload);
+          actionsEl.appendChild(retryBtn);
+
+          appendFallbackCSVButtons(payload);
+        }
+      };
+
+      runUpload();
     }
   });
 
