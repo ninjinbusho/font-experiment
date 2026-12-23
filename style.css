@@ -215,3 +215,114 @@ html, body {
   padding: 32px 0 60px 0 !important;      /* 上下に十分な余白を確保 */
   transform-origin: top center !important; /* 拡大の基準点を「中央」から「上端中央」へ変更 */
 }
+
+/* ==========================================
+   常時固定コントロールバー（スキップ・中止ボタン）
+   ========================================== */
+.control-bar {
+  position: fixed;
+  top: 12px;
+  right: 16px;
+  z-index: 9999;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.ctrl-btn {
+  padding: 6px 14px;
+  font-size: 13px;
+  font-family: "BIZ UDGothic", sans-serif;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.ctrl-skip-btn {
+  background: #fff7ed;
+  color: #c2410c;
+  border: 1px solid #fb923c;
+  font-weight: bold;
+}
+
+.ctrl-skip-btn:hover {
+  background: #ffedd5;
+}
+
+.ctrl-abort-btn {
+  background: #ffffff;
+  color: #475569;
+  border: 1px solid #cbd5e1;
+}
+
+.ctrl-abort-btn:hover {
+  background: #fef2f2;
+  color: #b91c1c;
+  border-color: #f87171;
+}
+
+/* ==========================================
+   実験中止 確認モーダル
+   ========================================== */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.55);
+  z-index: 10000;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 16px;
+}
+
+.modal-content {
+  background: #ffffff;
+  max-width: 480px;
+  width: 100%;
+  padding: 28px 32px;
+  border-radius: 10px;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.18);
+  text-align: center;
+  font-family: "BIZ UDGothic", sans-serif;
+}
+
+.modal-content h3 {
+  margin: 0 0 12px 0;
+  font-size: 1.2rem;
+  color: #1e293b;
+}
+
+.modal-content p {
+  margin: 0 0 24px 0;
+  font-size: 14px;
+  line-height: 1.7;
+  color: #334155;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.danger-btn {
+  padding: 12px 24px;
+  font-size: 15px;
+  font-weight: bold;
+  font-family: "BIZ UDGothic", sans-serif;
+  background-color: #dc2626;
+  color: #ffffff;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.danger-btn:hover {
+  background-color: #b91c1c;
+}
+
+/* コントロールバーと本文が重ならないよう上余白を調整 */
+.jspsych-content-wrapper {
+  padding-top: 64px !important;
+}

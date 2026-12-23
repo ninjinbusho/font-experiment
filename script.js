@@ -2,7 +2,7 @@
 // 実験パラメータ設定（必要に応じて変更）
 // ==========================================
 const CONFIG = {
-  // 休憩画面の秒数（プロトタイプ確認用に10秒に設定。本番では 60000 (=60秒) 等に変更してください）
+  // 休憩画面の秒数（テスト用に10秒に設定。本番では 60000 (=60秒) 等に変更してください）
   BREAK_DURATION_MS: 10000,
   // カウンターバランスの定義（A: UD統一, B: 感情一致, C: 感情不一致）
   CONDITION_MAP: {
@@ -24,20 +24,116 @@ const CONFIG = {
   }
 };
 
-// グローバル変数（被験者情報と計測ログ保持用）
+// URLパラメータの取得（例: ?pid=P01&order=BCA&demo=1）
+const urlParams = new URLSearchParams(window.location.search);
+const paramPid = urlParams.get("pid");
+const paramOrder = urlParams.get("order");
+const paramDemo = urlParams.get("demo");
+
+// グローバル変数（被験者情報・デモ状態・計測ログ保持用）
 let experimentState = {
-  participantId: "",
-  orderPattern: "ABC",
+  participantId: paramPid || "P01",
+  orderPattern: paramOrder ? paramOrder.toUpperCase() : "ABC",
+  demoMode: paramDemo === "1" || paramDemo === "true",
   trialLogs: [],
   surveyResult: {}
 };
 
-// URLパラメータの取得（例: ?pid=P01&order=BCA）
-const urlParams = new URLSearchParams(window.location.search);
-const paramPid = urlParams.get("pid");
-const paramOrder = urlParams.get("order");
+// jsPsychインスタンス参照（固定UIボタンからの操作用）
+let jsPsychInstance = null;
 
-// 課題文HTMLの生成関数
+// ==========================================
+// 固定UI（デモ用スキップ・実験中止ボタン・確認モーダル）
+// ==========================================
+function setupControlUI() {
+  if (document.getElementById("experiment-control-bar")) return;
+
+  const bar = document.createElement("div");
+  bar.id = "experiment-control-bar";
+  bar.className = "control-bar";
+  bar.style.display = "none";
+  bar.innerHTML = `
+    <button type="button" id="demo-skip-btn" class="ctrl-btn ctrl-skip-btn" style="display:none;">デモ用：スキップ</button>
+    <button type="button" id="abort-exp-btn" class="ctrl-btn ctrl-abort-btn" style="display:none;">実験を中止する</button>
+  `;
+  document.body.appendChild(bar);
+
+  const modal = document.createElement("div");
+  modal.id = "abort-modal";
+  modal.className = "modal-overlay";
+  modal.style.display = "none";
+  modal.innerHTML = `
+    <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="abort-modal-title">
+      <h3 id="abort-modal-title">実験を中止しますか？</h3>
+      <p>途中で中止した場合、これまでの回答データは保存されずに破棄されます。<br>中止することによって不利益が生じることは一切ありません。</p>
+      <div class="modal-actions">
+        <button type="button" id="abort-cancel-btn" class="primary-btn" style="padding:12px 24px; font-size:15px;">実験を続ける</button>
+        <button type="button" id="abort-confirm-btn" class="danger-btn">中止して終了する</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(modal);
+
+  // デモ用スキップボタン押下
+  document.getElementById("demo-skip-btn").addEventListener("click", () => {
+    if (!jsPsychInstance) return;
+    jsPsychInstance.pluginAPI.clearAllTimeouts();
+    jsPsychInstance.finishTrial({ skipped: true });
+  });
+
+  // 実験中止ボタン押下（確認モーダルを開く）
+  document.getElementById("abort-exp-btn").addEventListener("click", () => {
+    modal.style.display = "flex";
+  });
+
+  // モーダル：キャンセル（実験を続ける）
+  document.getElementById("abort-cancel-btn").addEventListener("click", () => {
+    modal.style.display = "none";
+  });
+
+  // モーダル：中止確定（データを破棄して終了）
+  document.getElementById("abort-confirm-btn").addEventListener("click", () => {
+    modal.style.display = "none";
+    updateControlBar({ showSkip: false, showAbort: false });
+
+    // メモリ上の計測データを破棄
+    experimentState.trialLogs = [];
+    experimentState.surveyResult = {};
+
+    if (jsPsychInstance) {
+      jsPsychInstance.pluginAPI.clearAllTimeouts();
+
+      // キャリブレーションで適用された拡大率をリセットして終了画面を表示
+      const wrapper = document.querySelector(".jspsych-content-wrapper");
+      if (wrapper) {
+        wrapper.style.transform = "none";
+      }
+
+      jsPsychInstance.endExperiment(`
+        <div class="instruction-box" style="text-align:center; margin-top:40px;">
+          <h2>実験を中止しました</h2>
+          <p>ご参加ありがとうございました。ここまでの回答データは保存されず、すべて破棄されました。</p>
+          <p style="font-size:14px; color:#666;">このブラウザタブ（ウィンドウ）を閉じて終了してください。</p>
+        </div>
+      `);
+    }
+  });
+}
+
+function updateControlBar({ showSkip, showAbort }) {
+  const bar = document.getElementById("experiment-control-bar");
+  const skipBtn = document.getElementById("demo-skip-btn");
+  const abortBtn = document.getElementById("abort-exp-btn");
+  if (!bar || !skipBtn || !abortBtn) return;
+
+  skipBtn.style.display = showSkip ? "inline-block" : "none";
+  abortBtn.style.display = showAbort ? "inline-block" : "none";
+  bar.style.display = (showSkip || showAbort) ? "flex" : "none";
+}
+
+// ==========================================
+// ヘルパー関数
+// ==========================================
 function buildTextHTML(segments, condition) {
   return segments.map(seg => {
     let emoClass = "emo-neutral";
@@ -51,9 +147,14 @@ function buildTextHTML(segments, condition) {
   }).join("");
 }
 
-// 文字数カウント関数
 function countChars(segments) {
   return segments.reduce((sum, seg) => sum + seg.text.length, 0);
+}
+
+function buildRadioGroup(name) {
+  return [1, 2, 3, 4, 5].map(val =>
+    `<label style="margin:0 4px;"><input type="radio" name="${name}" value="${val}" required>${val}</label>`
+  ).join("");
 }
 
 // CSV生成＆ダウンロード関数
@@ -79,13 +180,12 @@ function downloadCSV() {
 
   const rows = experimentState.trialLogs.map((log, idx) => {
     const cond = log.condition; // "UD", "Match", "Mismatch"
-    const s = experimentState.surveyResult;
+    const s = experimentState.surveyResult || {};
 
     const readability = s[`readability_${cond}`] || "";
     const comprehension = s[`comprehension_${cond}`] || "";
     const fatigue = s[`fatigue_${cond}`] || "";
     const rank = s[`rank_${cond}`] || "";
-    // 自由記述は1行目に格納（改行・ダブルクォーテーションをエスケープ）
     const comment = idx === 0 && s.free_comment
       ? `"${String(s.free_comment).replace(/"/g, '""').replace(/\r?\n/g, ' ')}"`
       : '""';
@@ -124,8 +224,12 @@ function downloadCSV() {
   URL.revokeObjectURL(url);
 }
 
+// ==========================================
 // メイン処理：JSON読み込みとjsPsychタイムライン構築
+// ==========================================
 async function initExperiment() {
+  setupControlUI();
+
   // Webフォントの読み込み完了を待機（描画ラグ防止）
   await document.fonts.ready;
 
@@ -133,7 +237,7 @@ async function initExperiment() {
   const response = await fetch("tasks.json");
   const taskData = await response.json();
 
-  const jsPsych = initJsPsych({
+  jsPsychInstance = initJsPsych({
     display_element: "jspsych-target"
   });
 
@@ -142,66 +246,82 @@ async function initExperiment() {
   // ------------------------------------------
   // [1] 実験設定・ID入力画面（URLパラメータがない場合）
   // ------------------------------------------
-  if (paramPid && paramOrder) {
-    experimentState.participantId = paramPid;
-    experimentState.orderPattern = paramOrder.toUpperCase();
-  } else {
+  if (!paramPid || !paramOrder) {
     timeline.push({
       type: jsPsychSurveyHtmlForm,
+      on_start: () => {
+        updateControlBar({ showSkip: experimentState.demoMode, showAbort: false });
+      },
       preamble: `<div class="instruction-box"><h2>実験者設定（被験者ID・条件順序の指定）</h2></div>`,
       html: `
         <div class="instruction-box">
           <p><label>被験者ID：<br>
-            <input name="pid" type="text" value="P01" required style="padding:8px; font-size:16px; width:200px;">
+            <input name="pid" type="text" value="${experimentState.participantId}" required style="padding:8px; font-size:16px; width:200px;">
           </label></p>
           <p><label>提示順序パターン（A=UD標準, B=感情一致, C=感情不一致）：<br>
-            <select name="order" style="padding:8px; font-size:16px; width:220px;">
+            <select name="order" style="padding:8px; font-size:16px; width:270px;">
               <option value="ABC">ABC（UD → 一致 → 不一致）</option>
               <option value="ACB">ACB（UD → 不一致 → 一致）</option>
               <option value="BAC">BAC（一致 → UD → 不一致）</option>
               <option value="BCA">BCA（一致 → 不一致 → UD）</option>
               <option value="CAB">CAB（不一致 → UD → 一致）</option>
               <option value="CBA">CBA（不一致 → 一致 → UD）</option>
+              <option value="AAA">AAA（テスト用：すべてUD標準）</option>
             </select>
           </label></p>
+          <p style="margin-top:20px; padding-top:14px; border-top:1px solid #e2e8f0;">
+            <label style="cursor:pointer;">
+              <input name="demo" type="checkbox" value="1" ${experimentState.demoMode ? "checked" : ""}>
+              <strong>デモモードを有効にする（スキップボタンを表示）</strong>
+            </label>
+          </p>
         </div>
       `,
       button_label: "設定を確定して次へ",
       on_finish: (data) => {
-        experimentState.participantId = data.response.pid.trim();
-        experimentState.orderPattern = data.response.order;
+        if (!data.skipped && data.response) {
+          experimentState.participantId = data.response.pid.trim();
+          experimentState.orderPattern = data.response.order;
+          experimentState.demoMode = Boolean(data.response.demo);
+        }
       }
     });
   }
 
   // ------------------------------------------
-  // [2] 同意確認・教示（インストラクション）
+  // [2] 実験手順の説明（教示） ※同意パート削除済み
   // ------------------------------------------
   timeline.push({
     type: jsPsychHtmlButtonResponse,
+    on_start: () => {
+      updateControlBar({ showSkip: experimentState.demoMode, showAbort: true });
+    },
     stimulus: `
       <div class="instruction-box">
-        <h2>文章読解実験へのご協力のお願い</h2>
-        <p>本実験では、画面に表示される短い文章を読んでいただき、その後の確認問題に回答していただきます。</p>
+        <h2>実験手順の説明</h2>
+        <p>これから、画面に表示される短い文章を読んでいただき、その後の確認問題に回答していただきます。</p>
         <ul>
           <li><strong>制限時間はありません。</strong>普段通りの速さで、後の質問に答えられるよう内容を理解しながら読んでください。</li>
           <li>文章の画面で「読み終わりました」ボタンを押すと問題画面に切り替わります（問題画面から文章を見返すことはできません）。</li>
           <li>各セットのテスト終了後、目を休めるために<strong>${CONFIG.BREAK_DURATION_MS / 1000}秒間の休憩画面</strong>が表示されます。時間が経過すると自動的に次の開始画面へ進みます。</li>
           <li>全3セット終了後に、簡単なアンケートにご回答いただきます。</li>
+          <li>実験中に中止したい場合は、いつでも画面右上の「実験を中止する」ボタンから終了できます（途中データは破棄されます）。</li>
         </ul>
-        <p>内容に同意いただける場合は、下のボタンを押して練習試行へ進んでください。</p>
+        <p>準備ができたら、下のボタンを押して画面サイズの調整へ進んでください。</p>
       </div>
     `,
-    choices: ["同意して練習を始める"],
+    choices: ["次へ（画面サイズの調整）"],
     button_html: '<button class="primary-btn">%choice%</button>'
   });
 
-  // 画面サイズキャリブレーション（同意画面の直後などに挿入）
+  // ------------------------------------------
+  // [3] 画面サイズキャリブレーション（クレジットカード法）
+  // ------------------------------------------
   timeline.push({
     type: jsPsychResize,
     item_width: 85.6,    // クレジットカード・交通系ICカードの横幅(mm)
     item_height: 53.98,  // クレジットカード・交通系ICカードの縦幅(mm)
-    starting_size: 350,  // ★追加：初期表示時の長辺（横幅）を350pxに設定
+    starting_size: 350,  // 初期表示時の長辺（横幅）を350pxに設定
     prompt: `
       <div class="instruction-box" style="margin-bottom:16px;">
         <h2>画面サイズの調整</h2>
@@ -210,12 +330,12 @@ async function initExperiment() {
         下の青い枠の右下角をドラッグし、<strong>画面に当てたカードと全く同じ大きさ</strong>に調整してから「次へ」を押してください。</p>
       </div>
     `,
-    button_label: "調整を完了して次へ",
+    button_label: "調整を完了して練習を始める",
     pixels_per_unit: 4   // 1mmあたり4pxに設定（20pxの文字 ＝ 物理サイズ5.0mmに統一）
   });
 
   // ------------------------------------------
-  // [3] 練習試行（待機 → 短文読解 → 練習問題2問）
+  // [4] 練習試行（待機 → 短文読解 → 練習問題2問）
   // ------------------------------------------
   const pTask = taskData.practice;
   timeline.push({
@@ -237,7 +357,7 @@ async function initExperiment() {
     button_html: '<button class="primary-btn">%choice%</button>'
   });
 
-  pTask.questions.forEach((q, qIdx) => {
+  pTask.questions.forEach((q) => {
     timeline.push({
       type: jsPsychHtmlButtonResponse,
       stimulus: `<div class="question-box"><p><strong>【練習】</strong> ${q.prompt}</p></div>`,
@@ -259,16 +379,15 @@ async function initExperiment() {
   });
 
   // ------------------------------------------
-  // [4] 本実験ループ（全3条件）
+  // [5] 本実験ループ（全3条件）
   // ------------------------------------------
   for (let trialIdx = 0; trialIdx < 3; trialIdx++) {
     const story = taskData.main_texts[trialIdx];
     const charCount = countChars(story.segments);
 
-    // 一時的な試行データ保持オブジェクト
     let currentTrialRecord = {};
 
-    // (4-a) 開始ボタン式待機画面
+    // (5-a) 開始ボタン式待機画面
     timeline.push({
       type: jsPsychHtmlButtonResponse,
       stimulus: `
@@ -281,22 +400,24 @@ async function initExperiment() {
       button_html: '<button class="primary-btn">%choice%</button>'
     });
 
-    // (4-b) 課題文表示（自己ペース読解 & ミリ秒計測）
+    // (5-b) 課題文表示（自己ペース読解 & ミリ秒計測）
     timeline.push({
       type: jsPsychHtmlButtonResponse,
       stimulus: () => {
         const orderChars = experimentState.orderPattern.split("");
-        const condCode = orderChars[trialIdx]; // "A", "B", or "C"
-        const condition = CONFIG.CONDITION_MAP[condCode];
+        const condCode = orderChars[trialIdx];
+        const condition = CONFIG.CONDITION_MAP[condCode] || "UD";
         return `<div class="reading-container">${buildTextHTML(story.segments, condition)}</div>`;
       },
       choices: ["読み終わりました"],
       button_html: '<button class="primary-btn">%choice%</button>',
       on_finish: (data) => {
         const orderChars = experimentState.orderPattern.split("");
-        const condition = CONFIG.CONDITION_MAP[orderChars[trialIdx]];
-        const rtMs = Math.round(data.rt);
-        const cpm = Math.round(charCount / (rtMs / 60000));
+        const condition = CONFIG.CONDITION_MAP[orderChars[trialIdx]] || "UD";
+        const rtMs = (typeof data.rt === "number" && Number.isFinite(data.rt))
+          ? Math.round(data.rt)
+          : 0;
+        const cpm = rtMs > 0 ? Math.round(charCount / (rtMs / 60000)) : 0;
 
         currentTrialRecord = {
           participant_id: experimentState.participantId,
@@ -314,7 +435,7 @@ async function initExperiment() {
       }
     });
 
-    // (4-c) 理解度テスト（1問ずつ提示、戻り不可）
+    // (5-c) 理解度テスト（1問ずつ提示、戻り不可）
     story.questions.forEach((q, qIdx) => {
       timeline.push({
         type: jsPsychHtmlButtonResponse,
@@ -335,7 +456,6 @@ async function initExperiment() {
             currentTrialRecord.score_inference += isCorrect;
           }
 
-          // 最終問題回答時にログ配列へ確定追加
           if (qIdx === story.questions.length - 1) {
             experimentState.trialLogs.push(currentTrialRecord);
           }
@@ -343,7 +463,7 @@ async function initExperiment() {
       });
     });
 
-    // (4-d) 休憩画面（1・2セット目の後のみ挿入）
+    // (5-d) 休憩画面（1・2セット目の後のみ挿入）
     if (trialIdx < 2) {
       timeline.push({
         type: jsPsychHtmlButtonResponse,
@@ -360,7 +480,7 @@ async function initExperiment() {
   }
 
   // ------------------------------------------
-  // [5] 事後一括アンケート画面（サンプル見本付き）
+  // [6] 事後一括アンケート画面（中立ラベル・サンプル見本付き）
   // ------------------------------------------
   const sampleSegments = [
     { text: "駅のホームで時計を見上げた。", emotion: "neutral" },
@@ -376,15 +496,15 @@ async function initExperiment() {
         <p>実験でお読みいただいた3種類の書体スタイルについてお伺いします。下の見本を参考に、それぞれの印象を評価してください。</p>
         <div class="sample-cards">
           <div class="sample-card">
-            <h4>タイプ1（標準・均一書体）</h4>
+            <h4>タイプA</h4>
             <div style="font-size:16px;">${buildTextHTML(sampleSegments, "UD")}</div>
           </div>
           <div class="sample-card">
-            <h4>タイプ2（感情一致書体）</h4>
+            <h4>タイプB</h4>
             <div style="font-size:16px;">${buildTextHTML(sampleSegments, "Match")}</div>
           </div>
           <div class="sample-card">
-            <h4>タイプ3（感情不一致書体）</h4>
+            <h4>タイプC</h4>
             <div style="font-size:16px;">${buildTextHTML(sampleSegments, "Mismatch")}</div>
           </div>
         </div>
@@ -397,9 +517,9 @@ async function initExperiment() {
           <thead>
             <tr>
               <th>評価項目</th>
-              <th>タイプ1（標準）</th>
-              <th>タイプ2（一致）</th>
-              <th>タイプ3（不一致）</th>
+              <th>タイプA</th>
+              <th>タイプB</th>
+              <th>タイプC</th>
             </tr>
           </thead>
           <tbody>
@@ -426,11 +546,11 @@ async function initExperiment() {
 
         <p><strong>2. 「最も内容が理解しやすかった順」に順位をつけてください（1位〜3位）</strong></p>
         <p>
-          タイプ1（標準）：
+          タイプA：
           <select name="rank_UD" required><option value="">選択</option><option value="1">1位</option><option value="2">2位</option><option value="3">3位</option></select>
-           タイプ2（一致）：
+           タイプB：
           <select name="rank_Match" required><option value="">選択</option><option value="1">1位</option><option value="2">2位</option><option value="3">3位</option></select>
-           タイプ3（不一致）：
+           タイプC：
           <select name="rank_Mismatch" required><option value="">選択</option><option value="1">1位</option><option value="2">2位</option><option value="3">3位</option></select>
         </p>
 
@@ -440,15 +560,18 @@ async function initExperiment() {
     `,
     button_label: "回答を送信して実験を終了する",
     on_finish: (data) => {
-      experimentState.surveyResult = data.response;
+      experimentState.surveyResult = data.response || {};
     }
   });
 
   // ------------------------------------------
-  // [6] 実験終了・CSV自動出力画面
+  // [7] 実験終了・CSV自動出力画面
   // ------------------------------------------
   timeline.push({
     type: jsPsychHtmlButtonResponse,
+    on_start: () => {
+      updateControlBar({ showSkip: false, showAbort: false });
+    },
     stimulus: `
       <div class="instruction-box" style="text-align:center;">
         <h2>実験はすべて終了です</h2>
@@ -466,14 +589,7 @@ async function initExperiment() {
     }
   });
 
-  jsPsych.run(timeline);
-}
-
-// 1〜5段階ラジオボタン生成ヘルパー
-function buildRadioGroup(name) {
-  return [1, 2, 3, 4, 5].map(val =>
-    `<label style="margin:0 4px;"><input type="radio" name="${name}" value="${val}" required>${val}</label>`
-  ).join("");
+  jsPsychInstance.run(timeline);
 }
 
 // 実行開始
