@@ -5,7 +5,7 @@ const CONFIG = {
   // 休憩画面の秒数（テスト用に10秒に設定。本番では 60000 (=60秒) 等に変更してください）
   BREAK_DURATION_MS: 10000,
   // GAS ウェブアプリのURL（/exec で終わるURL）を貼り付け
-  GAS_ENDPOINT_URL: "https://script.google.com/macros/s/AKfycbw_4yjqxJZQK2u8V_LxzBfUKOpP290zxbwef0M7x0NoWgL6orkB-DejIdm6NEh_gAr2/exec",
+  GAS_ENDPOINT_URL: "https://script.google.com/macros/s/AKfycbxXeabxRwCSv8khPPSZi5zjNDIHy4wCSPOp9dcuyb6K3O5aa6CATBlC1usgkONfA5lL/exec",
   // デモモード時もスプレッドシートへ送信するか（通常は false 推奨）
   SEND_DEMO_DATA: false,
   // フォントごとの感情設定で提示する中立的な例文
@@ -101,18 +101,29 @@ const FONT_MAPPING_HEADERS = [
 const SURVEY_HEADERS = [
   "participant_id",
   "order_pattern",
-  "readability_UD",
-  "readability_Match",
-  "readability_Mismatch",
-  "comprehension_UD",
-  "comprehension_Match",
-  "comprehension_Mismatch",
-  "fatigue_UD",
-  "fatigue_Match",
-  "fatigue_Mismatch",
-  "rank_UD",
-  "rank_Match",
-  "rank_Mismatch",
+  "age",
+  "gender",
+  "native_language",
+  "vision_pc_ok",
+  "reading_frequency",
+  "media_paper",
+  "media_pc",
+  "media_mobile",
+  "design_experience",
+  "condA_readability",
+  "condA_comprehension",
+  "condA_fatigue",
+  "condB_readability",
+  "condB_comprehension",
+  "condB_fatigue",
+  "condC_readability",
+  "condC_comprehension",
+  "condC_fatigue",
+  "rank_condA",
+  "rank_condB",
+  "rank_condC",
+  "preferred_future_font",
+  "noticed_font_change",
   "free_comment"
 ];
 
@@ -130,7 +141,7 @@ let experimentState = {
   fontClassMap: { ...DEFAULT_FONT_CLASS_MAP },
   fontMappingLogs: [],
   questionLogs: [],
-  surveyResult: {}
+  surveyResult: null
 };
 
 // jsPsychインスタンス参照（固定UIボタンからの操作用）
@@ -194,7 +205,7 @@ function setupControlUI() {
     experimentState.fontClassMap = { ...DEFAULT_FONT_CLASS_MAP };
     experimentState.fontMappingLogs = [];
     experimentState.questionLogs = [];
-    experimentState.surveyResult = {};
+    experimentState.surveyResult = null;
 
     if (jsPsychInstance) {
       jsPsychInstance.pluginAPI.clearAllTimeouts();
@@ -257,33 +268,70 @@ function countChars(segments) {
   return segments.reduce((sum, seg) => sum + seg.text.length, 0);
 }
 
-function buildRadioGroup(name) {
-  return [1, 2, 3, 4, 5].map((val) =>
-    `<label style="margin:0 4px;"><input type="radio" name="${name}" value="${val}" required>${val}</label>`
+// 7段階評価テーブルのヘッダー・行生成ヘルパー
+function buildLikert7Header(minLabel = "まったく<br>そう思わない", maxLabel = "非常に<br>そう思う") {
+  return `
+    <tr>
+      <th style="text-align:left; padding:8px 10px;">質問項目</th>
+      <th>1<span class="scale-end">${minLabel}</span></th>
+      <th>2</th>
+      <th>3</th>
+      <th>4<span class="scale-end">どちらとも<br>いえない</span></th>
+      <th>5</th>
+      <th>6</th>
+      <th>7<span class="scale-end">${maxLabel}</span></th>
+    </tr>
+  `;
+}
+
+function buildLikert7Row(name, labelText) {
+  const cells = [1, 2, 3, 4, 5, 6, 7].map((val) =>
+    `<td><label class="likert-cell"><input type="radio" name="${name}" value="${val}" required></label></td>`
   ).join("");
+  return `
+    <tr>
+      <td class="likert-label">${labelText}</td>
+      ${cells}
+    </tr>
+  `;
 }
 
 // ==========================================
 // データ整形・CSV生成・GAS送信関数
 // ==========================================
 function buildSurveyRecord() {
-  const s = experimentState.surveyResult || {};
+  const s = experimentState.surveyResult;
+  const hasSurvey = s && typeof s === "object";
+
   return {
     participant_id: experimentState.participantId,
     order_pattern: experimentState.orderPattern,
-    readability_UD: s.readability_UD ?? "",
-    readability_Match: s.readability_Match ?? "",
-    readability_Mismatch: s.readability_Mismatch ?? "",
-    comprehension_UD: s.comprehension_UD ?? "",
-    comprehension_Match: s.comprehension_Match ?? "",
-    comprehension_Mismatch: s.comprehension_Mismatch ?? "",
-    fatigue_UD: s.fatigue_UD ?? "",
-    fatigue_Match: s.fatigue_Match ?? "",
-    fatigue_Mismatch: s.fatigue_Mismatch ?? "",
-    rank_UD: s.rank_UD ?? "",
-    rank_Match: s.rank_Match ?? "",
-    rank_Mismatch: s.rank_Mismatch ?? "",
-    free_comment: s.free_comment ? String(s.free_comment).replace(/\r?\n/g, " ") : ""
+    age: hasSurvey ? (s.age ?? "") : "",
+    gender: hasSurvey ? (s.gender ?? "") : "",
+    native_language: hasSurvey ? (s.native_language ?? "") : "",
+    vision_pc_ok: hasSurvey ? (s.vision_pc_ok ?? "") : "",
+    reading_frequency: hasSurvey ? (s.reading_frequency ?? "") : "",
+    media_paper: hasSurvey ? (s.media_paper ? 1 : 0) : "",
+    media_pc: hasSurvey ? (s.media_pc ? 1 : 0) : "",
+    media_mobile: hasSurvey ? (s.media_mobile ? 1 : 0) : "",
+    design_experience: hasSurvey ? (s.design_experience ?? "") : "",
+    condA_readability: hasSurvey ? (s.condA_readability ?? "") : "",
+    condA_comprehension: hasSurvey ? (s.condA_comprehension ?? "") : "",
+    condA_fatigue: hasSurvey ? (s.condA_fatigue ?? "") : "",
+    condB_readability: hasSurvey ? (s.condB_readability ?? "") : "",
+    condB_comprehension: hasSurvey ? (s.condB_comprehension ?? "") : "",
+    condB_fatigue: hasSurvey ? (s.condB_fatigue ?? "") : "",
+    condC_readability: hasSurvey ? (s.condC_readability ?? "") : "",
+    condC_comprehension: hasSurvey ? (s.condC_comprehension ?? "") : "",
+    condC_fatigue: hasSurvey ? (s.condC_fatigue ?? "") : "",
+    rank_condA: hasSurvey ? (s.rank_condA ?? "") : "",
+    rank_condB: hasSurvey ? (s.rank_condB ?? "") : "",
+    rank_condC: hasSurvey ? (s.rank_condC ?? "") : "",
+    preferred_future_font: hasSurvey ? (s.preferred_future_font ?? "") : "",
+    noticed_font_change: hasSurvey ? (s.noticed_font_change ?? "") : "",
+    free_comment: hasSurvey && s.free_comment
+      ? String(s.free_comment).replace(/\r?\n/g, " ")
+      : ""
   };
 }
 
@@ -435,7 +483,7 @@ async function initExperiment() {
           <li><strong>文章読解には制限時間はありません。</strong>普段通りの速さで、後の質問に答えられるよう内容を理解しながら読んでください。</li>
           <li>文章の画面で「読み終わりました」ボタンを押すと問題画面に切り替わります（問題画面から文章を見返すことはできません）。</li>
           <li>各セットのテスト終了後、目を休めるために<strong>${CONFIG.BREAK_DURATION_MS / 1000}秒間の休憩画面</strong>が表示されます。時間が経過すると自動的に次の開始画面へ進みます。</li>
-          <li>全3セット終了後に、簡単なアンケートにご回答いただきます。</li>
+          <li>全3セット終了後に、アンケートにご回答いただきます。</li>
           <li>実験中に中止したい場合は、いつでも画面右上の「実験を中止する」ボタンから終了できます（途中データは破棄されます）。</li>
         </ul>
         <p>準備ができたら、下のボタンを押して画面サイズの調整へ進んでください。</p>
@@ -588,7 +636,6 @@ async function initExperiment() {
     },
     on_finish: (data) => {
       if (data.skipped || !data.response) {
-        // デモスキップ時はデフォルト対応表を使用し、is_custom=0 として記録
         experimentState.fontClassMap = { ...DEFAULT_FONT_CLASS_MAP };
         experimentState.fontMappingLogs = shuffledFonts.map((font, idx) => ({
           participant_id: experimentState.participantId,
@@ -646,7 +693,6 @@ async function initExperiment() {
 
   timeline.push({
     type: jsPsychHtmlButtonResponse,
-    // 感情設定フェーズ完了後の fontClassMap を反映するため関数で返す
     stimulus: () => `<div class="reading-container">${buildTextHTML(pTask.segments, "Match")}</div>`,
     choices: ["読み終わりました"],
     button_html: '<button class="primary-btn">%choice%</button>'
@@ -786,7 +832,7 @@ async function initExperiment() {
   }
 
   // ------------------------------------------
-  // [7] 事後一括アンケート画面（中立ラベル・サンプル見本付き）
+  // [7] 事後一括アンケート画面（新仕様・7段階評価）
   // ------------------------------------------
   const sampleSegments = [
     { text: "駅のホームで時計を見上げた。", emotion: "neutral" },
@@ -796,78 +842,251 @@ async function initExperiment() {
 
   timeline.push({
     type: jsPsychSurveyHtmlForm,
-    // 感情設定フェーズ完了後の fontClassMap を見本に反映するため関数で返す
-    preamble: () => `
-      <div class="survey-container" style="margin-bottom:0; padding-bottom:0;">
+    preamble: `
+      <div class="survey-container" style="margin-bottom:0; padding-bottom:12px;">
         <h2>事後アンケート</h2>
-        <p>実験でお読みいただいた3種類の書体スタイルについてお伺いします。下の見本を参考に、それぞれの印象を評価してください。</p>
-        <div class="sample-cards">
-          <div class="sample-card">
-            <h4>タイプA</h4>
-            <div style="font-size:16px;">${buildTextHTML(sampleSegments, "UD")}</div>
+        <div class="scale-legend">
+          <strong>【評価尺度について】</strong><br>
+          以下の7段階評価の設問では、次の基準でお答えください。
+          <ul>
+            <li>7：非常にそう思う</li>
+            <li>6：かなりそう思う</li>
+            <li>5：ややそう思う</li>
+            <li>4：どちらともいえない</li>
+            <li>3：あまりそう思わない</li>
+            <li>2：ほとんどそう思わない</li>
+            <li>1：まったくそう思わない</li>
+          </ul>
+        </div>
+      </div>
+    `,
+    html: () => `
+      <div class="survey-container" style="padding-top:0;">
+        <!-- 基本情報 -->
+        <div class="survey-section" style="border-top:none; margin-top:0; padding-top:4px;">
+          <h3>【基本情報】</h3>
+
+          <div class="form-item">
+            <p class="form-item-title">Q1. あなたの年齢を教えてください。</p>
+            <input type="number" name="age" min="1" max="120" required class="form-text-input" style="width:120px;"> 歳
           </div>
-          <div class="sample-card">
-            <h4>タイプB</h4>
-            <div style="font-size:16px;">${buildTextHTML(sampleSegments, "Match")}</div>
+
+          <div class="form-item">
+            <p class="form-item-title">Q2. あなたの性別を教えてください。</p>
+            <div class="form-inline-options">
+              <label><input type="radio" name="gender" value="男性" required>男性</label>
+              <label><input type="radio" name="gender" value="女性" required>女性</label>
+              <label><input type="radio" name="gender" value="その他" required>その他</label>
+              <label><input type="radio" name="gender" value="回答しない" required>回答しない</label>
+            </div>
           </div>
-          <div class="sample-card">
-            <h4>タイプC</h4>
-            <div style="font-size:16px;">${buildTextHTML(sampleSegments, "Mismatch")}</div>
+
+          <div class="form-item">
+            <p class="form-item-title">Q3. あなたの母語を教えてください。</p>
+            <input type="text" name="native_language" placeholder="例：日本語" required class="form-text-input" style="width:240px;">
+          </div>
+
+          <div class="form-item">
+            <p class="form-item-title">Q4. 裸眼または矯正（眼鏡・コンタクトレンズ）で日常的なPC画面の読書に支障はありませんか。</p>
+            <div class="form-inline-options">
+              <label><input type="radio" name="vision_pc_ok" value="はい（支障はない）" required>はい（支障はない）</label>
+              <label><input type="radio" name="vision_pc_ok" value="いいえ（支障がある）" required>いいえ（支障がある）</label>
+            </div>
+          </div>
+
+          <div class="form-item">
+            <p class="form-item-title">Q5. 普段、小説や記事などの文章をどの程度読みますか？</p>
+            <div class="form-inline-options" style="flex-direction:column; gap:6px;">
+              <label><input type="radio" name="reading_frequency" value="ほとんど読まない" required>(ア) ほとんど読まない。</label>
+              <label><input type="radio" name="reading_frequency" value="一カ月に一回以上" required>(イ) 一カ月に一回以上</label>
+              <label><input type="radio" name="reading_frequency" value="一週間に一回以上" required>(ウ) 一週間に一回以上</label>
+              <label><input type="radio" name="reading_frequency" value="毎日読む" required>(エ) 毎日読む</label>
+            </div>
+          </div>
+
+          <div class="form-item">
+            <p class="form-item-title">Q6. 主にどの媒体で読みますか？（複数選択可）</p>
+            <div class="form-inline-options" style="flex-direction:column; gap:6px;">
+              <label><input type="checkbox" name="media_paper" value="1">(ア) 紙の本・雑誌</label>
+              <label><input type="checkbox" name="media_pc" value="1">(イ) PC</label>
+              <label><input type="checkbox" name="media_mobile" value="1">(ウ) スマートフォン・タブレット</label>
+            </div>
+          </div>
+
+          <div class="form-item">
+            <p class="form-item-title">Q7. タイポグラフィ（書体デザイン）やDTP（デスクトップパブリッシング）、Webデザインに関する専門的な学習・業務経験はありますか？</p>
+            <div class="form-inline-options">
+              <label><input type="radio" name="design_experience" value="ある" required>ある</label>
+              <label><input type="radio" name="design_experience" value="ない" required>ない</label>
+            </div>
+          </div>
+        </div>
+
+        <!-- フォントごとの評価 -->
+        <div class="survey-section">
+          <h3>【フォントごとの評価】</h3>
+          <p style="margin-top:0;">実験でお読みいただいた3種類の書体スタイルについてお伺いします。下の見本を参考に、それぞれの印象を評価してください。</p>
+
+          <div class="cond-eval-card">
+            <h4>条件A（UDフォント）について</h4>
+            <div class="cond-sample-text">${buildTextHTML(sampleSegments, "UD")}</div>
+            <table class="likert7-table">
+              <thead>${buildLikert7Header()}</thead>
+              <tbody>
+                ${buildLikert7Row("condA_readability", "Q1. 文字は読みやすかったですか。（7段階評価）")}
+                ${buildLikert7Row("condA_comprehension", "Q2. 文章の内容・心情が頭に入りやすかったですか。（7段階評価）")}
+                ${buildLikert7Row("condA_fatigue", "Q3. 読んでいて目が疲れにくかったですか。（7段階評価）")}
+              </tbody>
+            </table>
+          </div>
+
+          <div class="cond-eval-card">
+            <h4>条件B（感情に合わせて変えたフォント）について</h4>
+            <div class="cond-sample-text">${buildTextHTML(sampleSegments, "Match")}</div>
+            <table class="likert7-table">
+              <thead>${buildLikert7Header()}</thead>
+              <tbody>
+                ${buildLikert7Row("condB_readability", "Q4. 文字は読みやすかったですか。（7段階評価）")}
+                ${buildLikert7Row("condB_comprehension", "Q5. 文章の内容・心情が頭に入りやすかったですか。（7段階評価）")}
+                ${buildLikert7Row("condB_fatigue", "Q6. 読んでいて目が疲れにくかったですか。（7段階評価）")}
+              </tbody>
+            </table>
+          </div>
+
+          <div class="cond-eval-card">
+            <h4>条件C（感情とは関係ないフォント）について</h4>
+            <div class="cond-sample-text">${buildTextHTML(sampleSegments, "Mismatch")}</div>
+            <table class="likert7-table">
+              <thead>${buildLikert7Header()}</thead>
+              <tbody>
+                ${buildLikert7Row("condC_readability", "Q7. 文字は読みやすかったですか。（7段階評価）")}
+                ${buildLikert7Row("condC_comprehension", "Q8. 文章の内容・心情が頭に入りやすかったですか。（7段階評価）")}
+                ${buildLikert7Row("condC_fatigue", "Q9. 読んでいて目が疲れにくかったですか。（7段階評価）")}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- フォントの比較評価 -->
+        <div class="survey-section">
+          <h3>【フォントの比較評価】</h3>
+
+          <div class="form-item">
+            <p class="form-item-title">Q1. 全体として、どのフォントのほうが読みやすいと感じましたか。条件A、B、Cに順位をつけてください。</p>
+            <div class="rank-row">
+              <label>条件A：
+                <select name="rank_condA" class="rank-select" required>
+                  <option value="">選択</option>
+                  <option value="1">1位</option>
+                  <option value="2">2位</option>
+                  <option value="3">3位</option>
+                </select>
+              </label>
+              <label>条件B：
+                <select name="rank_condB" class="rank-select" required>
+                  <option value="">選択</option>
+                  <option value="1">1位</option>
+                  <option value="2">2位</option>
+                  <option value="3">3位</option>
+                </select>
+              </label>
+              <label>条件C：
+                <select name="rank_condC" class="rank-select" required>
+                  <option value="">選択</option>
+                  <option value="1">1位</option>
+                  <option value="2">2位</option>
+                  <option value="3">3位</option>
+                </select>
+              </label>
+            </div>
+            <p id="rank-status-msg" class="rank-msg"></p>
+          </div>
+
+          <div class="form-item">
+            <p class="form-item-title">Q2. 今後、文章を読む際に使用したいと思うのはどのフォントですか。</p>
+            <div class="form-inline-options" style="flex-direction:column; gap:6px;">
+              <label><input type="radio" name="preferred_future_font" value="UD" required>条件A（UDフォント）</label>
+              <label><input type="radio" name="preferred_future_font" value="Match" required>条件B（感情に合わせて変えたフォント）</label>
+              <label><input type="radio" name="preferred_future_font" value="Mismatch" required>条件C（感情とは関係ないフォント）</label>
+            </div>
+          </div>
+
+          <div class="form-item">
+            <p class="form-item-title">Q3. 条件B、Cは書体が変化しています。読書中にその変化に気づきましたか。（7段階評価）</p>
+            <table class="likert7-table">
+              <thead>${buildLikert7Header("まったく<br>気づかなかった", "非常に<br>気づいた")}</thead>
+              <tbody>
+                ${buildLikert7Row("noticed_font_change", "読書中の書体の変化に気づいた")}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 自由記述 -->
+        <div class="survey-section">
+          <h3>【自由記述】</h3>
+          <div class="form-item" style="margin-bottom:4px;">
+            <p class="form-item-title">Q1. 今回の実験で、気づいたことや感想などがあれば教えてください。（読み心地の感想など）</p>
+            <textarea name="free_comment" rows="4" class="form-text-input" style="width:100%; box-sizing:border-box;" placeholder="自由にご記入ください"></textarea>
           </div>
         </div>
       </div>
     `,
-    html: `
-      <div class="survey-container" style="padding-top:0;">
-        <p><strong>1. 各タイプの評価（1：まったくそう思わない 〜 5：非常にそう思う）</strong></p>
-        <table class="survey-table">
-          <thead>
-            <tr>
-              <th>評価項目</th>
-              <th>タイプA</th>
-              <th>タイプB</th>
-              <th>タイプC</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td style="text-align:left;">文字が読みやすかった</td>
-              <td>${buildRadioGroup("readability_UD")}</td>
-              <td>${buildRadioGroup("readability_Match")}</td>
-              <td>${buildRadioGroup("readability_Mismatch")}</td>
-            </tr>
-            <tr>
-              <td style="text-align:left;">文章の内容・心情が頭に入りやすかった</td>
-              <td>${buildRadioGroup("comprehension_UD")}</td>
-              <td>${buildRadioGroup("comprehension_Match")}</td>
-              <td>${buildRadioGroup("comprehension_Mismatch")}</td>
-            </tr>
-            <tr>
-              <td style="text-align:left;">読んでいて目が疲れにくかった</td>
-              <td>${buildRadioGroup("fatigue_UD")}</td>
-              <td>${buildRadioGroup("fatigue_Match")}</td>
-              <td>${buildRadioGroup("fatigue_Mismatch")}</td>
-            </tr>
-          </tbody>
-        </table>
-
-        <p><strong>2. 「最も内容が理解しやすかった順」に順位をつけてください（1位〜3位）</strong></p>
-        <p>
-          タイプA：
-          <select name="rank_UD" required><option value="">選択</option><option value="1">1位</option><option value="2">2位</option><option value="3">3位</option></select>
-           タイプB：
-          <select name="rank_Match" required><option value="">選択</option><option value="1">1位</option><option value="2">2位</option><option value="3">3位</option></select>
-           タイプC：
-          <select name="rank_Mismatch" required><option value="">選択</option><option value="1">1位</option><option value="2">2位</option><option value="3">3位</option></select>
-        </p>
-
-        <p><strong>3. 自由記述（書体の変化に気づいたか、読み心地の感想など）</strong></p>
-        <textarea name="free_comment" rows="4" style="width:100%; padding:8px; font-size:15px;" placeholder="自由にご記入ください"></textarea>
-      </div>
-    `,
     button_label: "回答を送信して実験を終了する",
+    on_load: () => {
+      const rankSelects = Array.from(document.querySelectorAll(".rank-select"));
+      const rankMsg = document.getElementById("rank-status-msg");
+      const submitBtn = document.getElementById("jspsych-survey-html-form-next");
+
+      const validateRanks = () => {
+        const counts = { "1": 0, "2": 0, "3": 0 };
+        let missing = 0;
+
+        rankSelects.forEach((sel) => {
+          if (sel.value) {
+            counts[sel.value] = (counts[sel.value] || 0) + 1;
+          } else {
+            missing++;
+          }
+        });
+
+        let hasDup = false;
+        rankSelects.forEach((sel) => {
+          if (sel.value && counts[sel.value] > 1) {
+            hasDup = true;
+            sel.classList.add("has-error");
+          } else {
+            sel.classList.remove("has-error");
+          }
+        });
+
+        if (submitBtn) {
+          submitBtn.disabled = hasDup || missing > 0;
+        }
+
+        if (rankMsg) {
+          if (hasDup) {
+            rankMsg.style.color = "#b91c1c";
+            rankMsg.textContent = "同じ順位が重複しています。1位・2位・3位が1つずつになるよう選んでください。";
+          } else if (missing > 0) {
+            rankMsg.style.color = "#475569";
+            rankMsg.textContent = "条件A・B・Cすべての順位を選択してください。";
+          } else {
+            rankMsg.style.color = "#15803d";
+            rankMsg.textContent = "順位の入力が完了しました。";
+          }
+        }
+      };
+
+      rankSelects.forEach((sel) => sel.addEventListener("change", validateRanks));
+      validateRanks();
+    },
     on_finish: (data) => {
-      experimentState.surveyResult = data.response || {};
+      if (data.skipped || !data.response) {
+        experimentState.surveyResult = null;
+      } else {
+        experimentState.surveyResult = data.response;
+      }
     }
   });
 
@@ -933,7 +1152,6 @@ async function initExperiment() {
         if (isSubmitted) return;
         const payload = getPayload();
 
-        // デモモードかつ送信オフの場合は自動送信をスキップ
         if (experimentState.demoMode && !CONFIG.SEND_DEMO_DATA) {
           statusEl.style.color = "#475569";
           statusEl.innerHTML = "デモモードのため自動送信はスキップされました。<br>下のボタンから3種類のCSV出力を確認できます。";
