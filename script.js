@@ -5,9 +5,11 @@ const CONFIG = {
   // 休憩画面の秒数（テスト用に10秒に設定。本番では 60000 (=60秒) 等に変更してください）
   BREAK_DURATION_MS: 10000,
   // GAS ウェブアプリのURL（/exec で終わるURL）を貼り付け
-  GAS_ENDPOINT_URL: "https://script.google.com/macros/s/AKfycbxfV2uiOyG-4N-158gJkJYDOADaNkJaYm18t1M4z_zTDVDFKx7TztH9T-7Sp3QOh5Yd/exec",
+  GAS_ENDPOINT_URL: "https://script.google.com/macros/s/AKfycbw_4yjqxJZQK2u8V_LxzBfUKOpP290zxbwef0M7x0NoWgL6orkB-DejIdm6NEh_gAr2/exec",
   // デモモード時もスプレッドシートへ送信するか（通常は false 推奨）
   SEND_DEMO_DATA: false,
+  // フォントごとの感情設定で提示する中立的な例文
+  FONT_MAP_SAMPLE_TEXT: "テーブルの上に白いノートと、青いペンが置かれています。",
   // カウンターバランスの定義（A: UD統一, B: 感情一致, C: 感情不一致）
   CONDITION_MAP: {
     A: "UD",
@@ -28,6 +30,43 @@ const CONFIG = {
   }
 };
 
+// プルチック8感情の定義
+const EMOTIONS = [
+  { key: "joy", label: "喜び" },
+  { key: "trust", label: "信頼" },
+  { key: "fear", label: "恐れ" },
+  { key: "surprise", label: "驚き" },
+  { key: "sadness", label: "悲しみ" },
+  { key: "disgust", label: "嫌悪" },
+  { key: "anger", label: "怒り" },
+  { key: "anticipation", label: "期待" }
+];
+
+// 感情割り当て対象の8フォント（BIZ UDGothic は neutral / UD 基準として固定）
+const FONT_CANDIDATES = [
+  { key: "zen_maru_gothic", name: "Zen Maru Gothic", cssClass: "emo-joy", defaultEmotion: "joy" },
+  { key: "shippori_mincho", name: "しっぽり明朝", cssClass: "emo-trust", defaultEmotion: "trust" },
+  { key: "kaisei_decol", name: "解星デコール", cssClass: "emo-fear", defaultEmotion: "fear" },
+  { key: "dela_gothic_one", name: "デラゴシック One", cssClass: "emo-surprise", defaultEmotion: "surprise" },
+  { key: "sawarabi_mincho", name: "さわらび明朝", cssClass: "emo-sadness", defaultEmotion: "sadness" },
+  { key: "rocknroll_one", name: "RocknRoll One", cssClass: "emo-disgust", defaultEmotion: "disgust" },
+  { key: "reggae_one", name: "レゲエ One", cssClass: "emo-anger", defaultEmotion: "anger" },
+  { key: "yusei_magic", name: "Yusei Magic", cssClass: "emo-anticipation", defaultEmotion: "anticipation" }
+];
+
+// 初期（デフォルト）の感情 -> CSSクラス対応表
+const DEFAULT_FONT_CLASS_MAP = {
+  neutral: "emo-neutral",
+  joy: "emo-joy",
+  trust: "emo-trust",
+  fear: "emo-fear",
+  surprise: "emo-surprise",
+  sadness: "emo-sadness",
+  disgust: "emo-disgust",
+  anger: "emo-anger",
+  anticipation: "emo-anticipation"
+};
+
 // CSV出力用ヘッダー定義（GAS側の列順と対応）
 const QUESTION_HEADERS = [
   "participant_id",
@@ -46,6 +85,17 @@ const QUESTION_HEADERS = [
   "correct_index",
   "is_correct",
   "question_rt_ms"
+];
+
+const FONT_MAPPING_HEADERS = [
+  "participant_id",
+  "order_pattern",
+  "display_order",
+  "font_key",
+  "font_name",
+  "css_class",
+  "assigned_emotion",
+  "is_custom"
 ];
 
 const SURVEY_HEADERS = [
@@ -72,11 +122,13 @@ const paramPid = urlParams.get("pid");
 const paramOrder = urlParams.get("order");
 const paramDemo = urlParams.get("demo");
 
-// グローバル変数（被験者情報・デモ状態・計測ログ保持用）
+// グローバル変数（被験者情報・デモ状態・フォント設定・計測ログ保持用）
 let experimentState = {
   participantId: paramPid || "P01",
   orderPattern: paramOrder ? paramOrder.toUpperCase() : "ABC",
   demoMode: paramDemo === "1" || paramDemo === "true",
+  fontClassMap: { ...DEFAULT_FONT_CLASS_MAP },
+  fontMappingLogs: [],
   questionLogs: [],
   surveyResult: {}
 };
@@ -138,7 +190,9 @@ function setupControlUI() {
     modal.style.display = "none";
     updateControlBar({ showSkip: false, showAbort: false });
 
-    // メモリ上の計測データを破棄
+    // メモリ上の計測・設定データを破棄
+    experimentState.fontClassMap = { ...DEFAULT_FONT_CLASS_MAP };
+    experimentState.fontMappingLogs = [];
     experimentState.questionLogs = [];
     experimentState.surveyResult = {};
 
@@ -176,14 +230,24 @@ function updateControlBar({ showSkip, showAbort }) {
 // ==========================================
 // ヘルパー関数
 // ==========================================
+function shuffleArray(arr) {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+// 被験者が設定した fontClassMap を参照して課題文HTMLを生成
 function buildTextHTML(segments, condition) {
   return segments.map((seg) => {
     let emoClass = "emo-neutral";
     if (condition === "Match") {
-      emoClass = `emo-${seg.emotion}`;
+      emoClass = experimentState.fontClassMap[seg.emotion] || "emo-neutral";
     } else if (condition === "Mismatch") {
       const shifted = CONFIG.MISMATCH_SHIFT[seg.emotion] || "neutral";
-      emoClass = `emo-${shifted}`;
+      emoClass = experimentState.fontClassMap[shifted] || "emo-neutral";
     }
     return `<span class="${emoClass}">${seg.text}</span>`;
   }).join("");
@@ -238,6 +302,7 @@ function buildCSVContent(headers, records) {
 function buildSubmissionPayload(timestamp) {
   const safePid = (experimentState.participantId || "test").replace(/[\\/:*?"<>|\s]/g, "_");
   const questionRecords = experimentState.questionLogs;
+  const fontMappingRecords = experimentState.fontMappingLogs;
   const surveyRecord = buildSurveyRecord();
 
   return {
@@ -245,6 +310,9 @@ function buildSubmissionPayload(timestamp) {
     questions_filename: `questions_${safePid}_${timestamp}.csv`,
     questions_csv: buildCSVContent(QUESTION_HEADERS, questionRecords),
     question_rows: questionRecords,
+    font_mapping_filename: `font_mapping_${safePid}_${timestamp}.csv`,
+    font_mapping_csv: buildCSVContent(FONT_MAPPING_HEADERS, fontMappingRecords),
+    font_mapping_rows: fontMappingRecords,
     survey_filename: `survey_${safePid}_${timestamp}.csv`,
     survey_csv: buildCSVContent(SURVEY_HEADERS, [surveyRecord]),
     survey_row: surveyRecord
@@ -363,7 +431,8 @@ async function initExperiment() {
         <h2>実験手順の説明</h2>
         <p>これから、画面に表示される短い文章を読んでいただき、その後の確認問題に回答していただきます。</p>
         <ul>
-          <li><strong>制限時間はありません。</strong>普段通りの速さで、後の質問に答えられるよう内容を理解しながら読んでください。</li>
+          <li>最初に画面サイズの調整を行い、続けて<strong>8種類の書体がどの感情に近いか</strong>を設定していただきます。</li>
+          <li><strong>文章読解には制限時間はありません。</strong>普段通りの速さで、後の質問に答えられるよう内容を理解しながら読んでください。</li>
           <li>文章の画面で「読み終わりました」ボタンを押すと問題画面に切り替わります（問題画面から文章を見返すことはできません）。</li>
           <li>各セットのテスト終了後、目を休めるために<strong>${CONFIG.BREAK_DURATION_MS / 1000}秒間の休憩画面</strong>が表示されます。時間が経過すると自動的に次の開始画面へ進みます。</li>
           <li>全3セット終了後に、簡単なアンケートにご回答いただきます。</li>
@@ -392,12 +461,175 @@ async function initExperiment() {
         下の青い枠の右下角をドラッグし、<strong>画面に当てたカードと全く同じ大きさ</strong>に調整してから「次へ」を押してください。</p>
       </div>
     `,
-    button_label: "調整を完了して練習を始める",
+    button_label: "調整を完了してフォント設定へ進む",
     pixels_per_unit: 4   // 1mmあたり4pxに設定（20pxの文字 ＝ 物理サイズ5.0mmに統一）
   });
 
   // ------------------------------------------
-  // [4] 練習試行（待機 → 短文読解 → 練習問題2問）
+  // [4] フォントごとの感情設定フェーズ（ランダム順・重複なし）
+  // ------------------------------------------
+  const shuffledFonts = shuffleArray(FONT_CANDIDATES);
+  const emotionOptionsHTML = [
+    `<option value="">感情を選択…</option>`,
+    ...EMOTIONS.map((e) => `<option value="${e.key}">${e.label}</option>`)
+  ].join("");
+
+  timeline.push({
+    type: jsPsychSurveyHtmlForm,
+    preamble: `
+      <div class="instruction-box" style="margin-bottom:16px;">
+        <h2>書体と感情の設定</h2>
+        <p>下の8種類の書体で表示された文章を見て、<strong>それぞれ最も印象が近い感情</strong>をプルダウンから1つずつ選んでください。</p>
+        <p style="font-size:14px; color:#475569; margin-bottom:0;">
+          ※「正解」はありません。あなたの直感で、8つの感情（喜び・信頼・恐れ・驚き・悲しみ・嫌悪・怒り・期待）が<strong>重複しないように1つずつ</strong>割り当ててください。
+        </p>
+      </div>
+    `,
+    html: `
+      <div class="font-map-status">
+        <div class="font-map-status-header">
+          <p id="font-map-status-msg" class="font-map-status-msg"></p>
+          <button type="button" id="font-map-reset-btn" class="ctrl-btn ctrl-abort-btn">選択をすべてリセット</button>
+        </div>
+        <div id="font-map-chips" class="font-map-chips"></div>
+      </div>
+      <div class="font-map-list">
+        ${shuffledFonts.map((font, idx) => `
+          <div class="font-map-row">
+            <div class="font-map-sample-wrap">
+              <span class="font-map-label">フォント ${idx + 1}</span>
+              <div class="font-map-sample">
+                <span class="${font.cssClass}">${CONFIG.FONT_MAP_SAMPLE_TEXT}</span>
+              </div>
+            </div>
+            <select name="map_${font.key}" class="font-map-select" required>
+              ${emotionOptionsHTML}
+            </select>
+          </div>
+        `).join("")}
+      </div>
+    `,
+    button_label: "設定を完了して練習を始める",
+    on_load: () => {
+      const selects = Array.from(document.querySelectorAll(".font-map-select"));
+      const submitBtn = document.getElementById("jspsych-survey-html-form-next");
+      const statusMsg = document.getElementById("font-map-status-msg");
+      const chipContainer = document.getElementById("font-map-chips");
+      const resetBtn = document.getElementById("font-map-reset-btn");
+
+      const validateFontMapping = () => {
+        const counts = {};
+        EMOTIONS.forEach((e) => { counts[e.key] = 0; });
+
+        selects.forEach((sel) => {
+          if (sel.value) {
+            counts[sel.value] = (counts[sel.value] || 0) + 1;
+          }
+        });
+
+        let hasDuplicate = false;
+        let missingCount = 0;
+
+        selects.forEach((sel) => {
+          const row = sel.closest(".font-map-row");
+          const val = sel.value;
+          if (val && counts[val] > 1) {
+            hasDuplicate = true;
+            if (row) row.classList.add("has-error");
+          } else {
+            if (row) row.classList.remove("has-error");
+          }
+          if (!val) missingCount++;
+        });
+
+        if (chipContainer) {
+          chipContainer.innerHTML = EMOTIONS.map((e) => {
+            const c = counts[e.key];
+            let cls = "emo-chip";
+            let badge = "";
+            if (c === 1) {
+              cls += " done";
+              badge = " ✓";
+            } else if (c > 1) {
+              cls += " dup";
+              badge = ` ×${c}`;
+            }
+            return `<span class="${cls}">${e.label}${badge}</span>`;
+          }).join("");
+        }
+
+        const isValid = !hasDuplicate && missingCount === 0;
+        if (submitBtn) {
+          submitBtn.disabled = !isValid;
+        }
+
+        if (statusMsg) {
+          if (hasDuplicate) {
+            statusMsg.style.color = "#b91c1c";
+            statusMsg.textContent = "同じ感情が複数のフォントに選ばれています。重複しないように調整してください。";
+          } else if (missingCount > 0) {
+            statusMsg.style.color = "#475569";
+            statusMsg.textContent = `あと ${missingCount} つのフォントに感情を選んでください。`;
+          } else {
+            statusMsg.style.color = "#15803d";
+            statusMsg.textContent = "すべての割り当てが完了しました。下のボタンから練習へ進んでください。";
+          }
+        }
+      };
+
+      selects.forEach((sel) => sel.addEventListener("change", validateFontMapping));
+      if (resetBtn) {
+        resetBtn.addEventListener("click", () => {
+          selects.forEach((sel) => { sel.value = ""; });
+          validateFontMapping();
+        });
+      }
+      validateFontMapping();
+    },
+    on_finish: (data) => {
+      if (data.skipped || !data.response) {
+        // デモスキップ時はデフォルト対応表を使用し、is_custom=0 として記録
+        experimentState.fontClassMap = { ...DEFAULT_FONT_CLASS_MAP };
+        experimentState.fontMappingLogs = shuffledFonts.map((font, idx) => ({
+          participant_id: experimentState.participantId,
+          order_pattern: experimentState.orderPattern,
+          display_order: idx + 1,
+          font_key: font.key,
+          font_name: font.name,
+          css_class: font.cssClass,
+          assigned_emotion: font.defaultEmotion,
+          is_custom: 0
+        }));
+        return;
+      }
+
+      const newMap = { neutral: "emo-neutral" };
+      const newLogs = [];
+
+      shuffledFonts.forEach((font, idx) => {
+        const assignedEmo = data.response[`map_${font.key}`] || "";
+        if (assignedEmo) {
+          newMap[assignedEmo] = font.cssClass;
+        }
+        newLogs.push({
+          participant_id: experimentState.participantId,
+          order_pattern: experimentState.orderPattern,
+          display_order: idx + 1,
+          font_key: font.key,
+          font_name: font.name,
+          css_class: font.cssClass,
+          assigned_emotion: assignedEmo,
+          is_custom: 1
+        });
+      });
+
+      experimentState.fontClassMap = newMap;
+      experimentState.fontMappingLogs = newLogs;
+    }
+  });
+
+  // ------------------------------------------
+  // [5] 練習試行（待機 → 短文読解 → 練習問題2問）
   // ------------------------------------------
   const pTask = taskData.practice;
   timeline.push({
@@ -414,7 +646,8 @@ async function initExperiment() {
 
   timeline.push({
     type: jsPsychHtmlButtonResponse,
-    stimulus: `<div class="reading-container">${buildTextHTML(pTask.segments, "Match")}</div>`,
+    // 感情設定フェーズ完了後の fontClassMap を反映するため関数で返す
+    stimulus: () => `<div class="reading-container">${buildTextHTML(pTask.segments, "Match")}</div>`,
     choices: ["読み終わりました"],
     button_html: '<button class="primary-btn">%choice%</button>'
   });
@@ -441,16 +674,15 @@ async function initExperiment() {
   });
 
   // ------------------------------------------
-  // [5] 本実験ループ（全3条件）
+  // [6] 本実験ループ（全3条件）
   // ------------------------------------------
   for (let trialIdx = 0; trialIdx < 3; trialIdx++) {
     const story = taskData.main_texts[trialIdx];
     const charCount = countChars(story.segments);
 
-    // 読解ステップの結果を一時保持し、後続の各問題行に紐付ける
     let currentReadingMeta = {};
 
-    // (5-a) 開始ボタン式待機画面
+    // (6-a) 開始ボタン式待機画面
     timeline.push({
       type: jsPsychHtmlButtonResponse,
       stimulus: `
@@ -463,7 +695,7 @@ async function initExperiment() {
       button_html: '<button class="primary-btn">%choice%</button>'
     });
 
-    // (5-b) 課題文表示（自己ペース読解 & ミリ秒計測）
+    // (6-b) 課題文表示（自己ペース読解 & ミリ秒計測）
     timeline.push({
       type: jsPsychHtmlButtonResponse,
       stimulus: () => {
@@ -493,7 +725,7 @@ async function initExperiment() {
       }
     });
 
-    // (5-c) 理解度テスト（1問＝1行でそのまま生データを記録）
+    // (6-c) 理解度テスト（1問＝1行でそのまま生データを記録）
     story.questions.forEach((q, qIdx) => {
       timeline.push({
         type: jsPsychHtmlButtonResponse,
@@ -537,7 +769,7 @@ async function initExperiment() {
       });
     });
 
-    // (5-d) 休憩画面（1・2セット目の後のみ挿入）
+    // (6-d) 休憩画面（1・2セット目の後のみ挿入）
     if (trialIdx < 2) {
       timeline.push({
         type: jsPsychHtmlButtonResponse,
@@ -554,7 +786,7 @@ async function initExperiment() {
   }
 
   // ------------------------------------------
-  // [6] 事後一括アンケート画面（中立ラベル・サンプル見本付き）
+  // [7] 事後一括アンケート画面（中立ラベル・サンプル見本付き）
   // ------------------------------------------
   const sampleSegments = [
     { text: "駅のホームで時計を見上げた。", emotion: "neutral" },
@@ -564,7 +796,8 @@ async function initExperiment() {
 
   timeline.push({
     type: jsPsychSurveyHtmlForm,
-    preamble: `
+    // 感情設定フェーズ完了後の fontClassMap を見本に反映するため関数で返す
+    preamble: () => `
       <div class="survey-container" style="margin-bottom:0; padding-bottom:0;">
         <h2>事後アンケート</h2>
         <p>実験でお読みいただいた3種類の書体スタイルについてお伺いします。下の見本を参考に、それぞれの印象を評価してください。</p>
@@ -639,7 +872,7 @@ async function initExperiment() {
   });
 
   // ------------------------------------------
-  // [7] 実験終了・データ自動送信画面
+  // [8] 実験終了・データ自動送信画面
   // ------------------------------------------
   let isSubmitted = false;
   let submissionTimestamp = null;
@@ -679,6 +912,14 @@ async function initExperiment() {
         qBtn.addEventListener("click", () => downloadCSV(payload.questions_filename, payload.questions_csv));
         actionsEl.appendChild(qBtn);
 
+        const mBtn = document.createElement("button");
+        mBtn.type = "button";
+        mBtn.className = "ctrl-btn ctrl-abort-btn";
+        mBtn.style.padding = "10px 18px";
+        mBtn.textContent = "フォント設定CSVをダウンロード";
+        mBtn.addEventListener("click", () => downloadCSV(payload.font_mapping_filename, payload.font_mapping_csv));
+        actionsEl.appendChild(mBtn);
+
         const sBtn = document.createElement("button");
         sBtn.type = "button";
         sBtn.className = "ctrl-btn ctrl-abort-btn";
@@ -695,7 +936,7 @@ async function initExperiment() {
         // デモモードかつ送信オフの場合は自動送信をスキップ
         if (experimentState.demoMode && !CONFIG.SEND_DEMO_DATA) {
           statusEl.style.color = "#475569";
-          statusEl.innerHTML = "デモモードのため自動送信はスキップされました。<br>下のボタンから2種類のCSV出力を確認できます。";
+          statusEl.innerHTML = "デモモードのため自動送信はスキップされました。<br>下のボタンから3種類のCSV出力を確認できます。";
           actionsEl.innerHTML = "";
           appendFallbackCSVButtons(payload);
           return;
@@ -713,7 +954,7 @@ async function initExperiment() {
         } catch (err) {
           console.error(err);
           statusEl.style.color = "#b91c1c";
-          statusEl.innerHTML = "データの自動送信に失敗しました（通信環境等を確認してください）。<br>「再送信する」を押すか、2種類のCSVをダウンロードして実験者へご提出ください。";
+          statusEl.innerHTML = "データの自動送信に失敗しました（通信環境等を確認してください）。<br>「再送信する」を押すか、3種類のCSVをダウンロードして実験者へご提出ください。";
 
           const retryBtn = document.createElement("button");
           retryBtn.type = "button";
